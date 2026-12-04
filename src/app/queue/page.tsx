@@ -13,7 +13,24 @@ const VIEWS = [
 ] as const satisfies readonly { id: string; label: string; statuses: readonly Status[] }[];
 
 type ViewId = (typeof VIEWS)[number]["id"];
-type Filters = { view: ViewId; risk?: Risk; product?: string; source?: "affiliate" | "own"; due?: "overdue" | "soon" };
+const SORTS = ["title", "risk", "product", "round", "flags", "due", "status", "updated"] as const;
+type SortKey = (typeof SORTS)[number];
+type Dir = "asc" | "desc";
+// The direction a column sorts in on its first click: names and dates due
+// ascending, counts and recency with the biggest or newest first.
+const FIRST_DIR: Record<SortKey, Dir> = {
+  title: "asc", risk: "asc", product: "asc", round: "desc", flags: "desc", due: "asc", status: "asc", updated: "desc",
+};
+
+type Filters = {
+  view: ViewId;
+  risk?: Risk;
+  product?: string;
+  source?: "affiliate" | "own";
+  due?: "overdue" | "soon";
+  sort?: SortKey;
+  dir?: Dir;
+};
 
 const RISKS: Risk[] = ["high", "medium", "low"];
 const RISK_LABEL: Record<Risk, string> = { high: "High", medium: "Medium", low: "Low" };
@@ -34,12 +51,17 @@ function readFilters(sp: Record<string, string | string[] | undefined>): Filters
   const product = (PRODUCTS as readonly string[]).find((p) => p === one(sp.product));
   const s = one(sp.source);
   const d = one(sp.due);
+  // Needs review shows Due where the other tabs show Status.
+  const sort = SORTS.find((k) => k === one(sp.sort) && k !== (view === "open" ? "status" : "due"));
+  const dir = one(sp.dir);
   return {
     view,
     risk,
     product,
     source: s === "affiliate" || s === "own" ? s : undefined,
     due: view === "open" && (d === "overdue" || d === "soon") ? d : undefined,
+    sort,
+    dir: sort ? (dir === "asc" || dir === "desc" ? dir : FIRST_DIR[sort]) : undefined,
   };
 }
 
@@ -48,13 +70,41 @@ function hrefWith(f: Filters, change: Partial<Record<keyof Filters, string | nul
   const next: Record<string, string | undefined> = { ...f };
   for (const [k, v] of Object.entries(change)) next[k] = v ?? undefined;
   if (next.view !== "open") delete next.due;
+  if (!next.sort) delete next.dir;
   const q = new URLSearchParams();
-  for (const k of ["view", "risk", "product", "source", "due"] as const) {
+  for (const k of ["view", "risk", "product", "source", "due", "sort", "dir"] as const) {
     const v = next[k];
     if (v && !(k === "view" && v === "open")) q.set(k, v);
   }
   const s = q.toString();
   return s ? `/queue?${s}` : "/queue";
+}
+
+function compareBy(key: SortKey): (a: QueueItem, b: QueueItem) => number {
+  switch (key) {
+    case "title":
+      return (a, b) => a.title.localeCompare(b.title);
+    case "risk":
+      return (a, b) => RISKS.indexOf(a.risk) - RISKS.indexOf(b.risk);
+    case "product":
+      return (a, b) => `${PRODUCT_LABELS[a.product]} ${CHANNEL_LABELS[a.channel]}`.localeCompare(`${PRODUCT_LABELS[b.product]} ${CHANNEL_LABELS[b.channel]}`);
+    case "round":
+      return (a, b) => a.rounds - b.rounds;
+    case "flags":
+      return (a, b) => a.openFlags - b.openFlags || a.totalFlags - b.totalFlags;
+    case "due":
+      return (a, b) => a.dueAt.getTime() - b.dueAt.getTime();
+    case "status":
+      return (a, b) => a.status.localeCompare(b.status);
+    case "updated":
+      return (a, b) => a.updatedAt.getTime() - b.updatedAt.getTime();
+  }
+}
+
+// A column the reviewer picked; ties keep the default order underneath.
+function sortBy(items: QueueItem[], key: SortKey, dir: Dir): QueueItem[] {
+  const cmp = compareBy(key);
+  return [...items].sort((a, b) => (dir === "asc" ? cmp(a, b) : cmp(b, a)));
 }
 
 function matches(s: QueueItem, f: Filters, now: number): boolean {
@@ -80,7 +130,9 @@ export default async function QueuePage(props: PageProps<"/queue">) {
   const fromAffiliates = waiting.filter((s) => s.partner).length;
 
   const shown = inView(f.view).filter((s) => matches(s, f, now));
-  const items = f.view === "open" ? sortForQueue(shown, now) : shown;
+  // Default order: priority (overdue, risk, due) on Needs review, newest first elsewhere.
+  const byDefault = f.view === "open" ? sortForQueue(shown, now) : shown;
+  const items = f.sort && f.dir ? sortBy(byDefault, f.sort, f.dir) : byDefault;
   const filtered = Boolean(f.risk || f.product || f.source || f.due);
   const onOpen = f.view === "open";
 
@@ -187,8 +239,13 @@ export default async function QueuePage(props: PageProps<"/queue">) {
             <Badge tone={f.due === "overdue" ? "red" : "amber"}>{f.due === "overdue" ? "Overdue only" : "Due in 24 hours only"}</Badge>
           ) : null}
           {filtered ? (
-            <Link href={hrefWith({ view: f.view }, {})} scroll={false} className="text-xs font-medium text-indigo-700 hover:underline">
+            <Link href={hrefWith({ view: f.view, sort: f.sort, dir: f.dir }, {})} scroll={false} className="text-xs font-medium text-indigo-700 hover:underline">
               Clear filters
+            </Link>
+          ) : null}
+          {f.sort ? (
+            <Link href={hrefWith(f, { sort: null, dir: null })} scroll={false} className="text-xs font-medium text-indigo-700 hover:underline">
+              Reset sort{onOpen ? " (overdue, then risk, then due date)" : ""}
             </Link>
           ) : null}
         </div>
@@ -196,25 +253,26 @@ export default async function QueuePage(props: PageProps<"/queue">) {
 
       {/* A steady height, so a filter with fewer rows doesn't pull the page up under you. */}
       <Card className="min-h-[28rem] overflow-x-auto">
-        <table className="w-full min-w-[760px] text-sm">
+        <table className="w-full min-w-[860px] text-sm">
           <thead className="border-b border-zinc-200 text-left text-xs text-zinc-500">
             <tr>
-              <th className="px-4 py-2 font-medium">Piece</th>
-              <th className="px-4 py-2 font-medium">Risk</th>
-              <th className="px-4 py-2 font-medium">Product · channel</th>
-              <th className="px-4 py-2 font-medium">Round</th>
-              <th className="px-4 py-2 font-medium">Flags</th>
-              <th className="px-4 py-2 font-medium">{onOpen ? "Due" : "Status"}</th>
+              <SortHeader label="Piece" col="title" f={f} />
+              <SortHeader label="Risk" col="risk" f={f} />
+              <SortHeader label="Product · channel" col="product" f={f} />
+              <SortHeader label="Round" col="round" f={f} />
+              <SortHeader label="Flags" col="flags" f={f} />
+              <SortHeader label={onOpen ? "Due" : "Status"} col={onOpen ? "due" : "status"} f={f} />
+              <SortHeader label="Updated" col="updated" f={f} />
             </tr>
           </thead>
           <tbody className="divide-y divide-zinc-100">
             {items.length === 0 ? (
               <tr>
-                <td colSpan={6} className="px-4 py-10 text-center text-zinc-500">
+                <td colSpan={7} className="px-4 py-10 text-center text-zinc-500">
                   {filtered ? (
                     <>
                       No pieces match these filters.{" "}
-                      <Link href={hrefWith({ view: f.view }, {})} scroll={false} className="text-indigo-700 hover:underline">
+                      <Link href={hrefWith({ view: f.view, sort: f.sort, dir: f.dir }, {})} scroll={false} className="text-indigo-700 hover:underline">
                         Clear filters
                       </Link>
                     </>
@@ -235,7 +293,6 @@ export default async function QueuePage(props: PageProps<"/queue">) {
                     <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-zinc-500">
                       <span className="font-mono">{submissionRef(s.id)}</span>
                       <span>· {s.submittedBy}</span>
-                      <span>· updated {formatAgo(s.updatedAt)}</span>
                       {s.partner ? <Badge tone="sky">Affiliate: {s.partner.replace(/\s*\(.*\)$/, "")}</Badge> : null}
                     </div>
                   </td>
@@ -262,6 +319,9 @@ export default async function QueuePage(props: PageProps<"/queue">) {
                       <StatusBadge status={s.status} />
                     )}
                   </td>
+                  <td className="whitespace-nowrap px-4 py-3 text-zinc-600" title={formatWhen(s.updatedAt)}>
+                    {formatAgo(s.updatedAt)}
+                  </td>
                 </tr>
               );
             })}
@@ -269,6 +329,27 @@ export default async function QueuePage(props: PageProps<"/queue">) {
         </table>
       </Card>
     </div>
+  );
+}
+
+// A column header that sorts the table: first click sorts, the next reverses.
+function SortHeader({ label, col, f }: { label: string; col: SortKey; f: Filters }) {
+  const on = f.sort === col;
+  const nextDir: Dir = on ? (f.dir === "asc" ? "desc" : "asc") : FIRST_DIR[col];
+  return (
+    <th className="px-4 py-2 font-medium" aria-sort={on ? (f.dir === "asc" ? "ascending" : "descending") : undefined}>
+      <Link
+        href={hrefWith(f, { sort: col, dir: nextDir })}
+        scroll={false}
+        className={cx("inline-flex items-center gap-1 hover:text-zinc-900", on && "text-zinc-900")}
+        title={`Sort by ${label.toLowerCase()}`}
+      >
+        {label}
+        <span aria-hidden className={cx("text-[10px]", on ? "text-indigo-600" : "text-zinc-300")}>
+          {on ? (f.dir === "asc" ? "▲" : "▼") : "↕"}
+        </span>
+      </Link>
+    </th>
   );
 }
 
