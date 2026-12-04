@@ -15,7 +15,7 @@ export function Timeline({ events }: { events: EventRow[] }) {
   return (
     <Card className="p-4">
       <h2 className="mb-1 text-sm font-semibold">Audit trail</h2>
-      <p className="mb-4 text-xs text-zinc-500">Every step is recorded and can't be edited. This is what an examiner would ask for.</p>
+      <p className="mb-4 text-xs text-zinc-500">Every step is recorded and can&apos;t be edited. This is what an examiner would ask for.</p>
       <ol className="space-y-3">
         {events.map((e) => {
           const data = (e.data ?? {}) as { comment?: string; note?: string; question?: string };

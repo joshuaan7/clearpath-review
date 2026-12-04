@@ -118,9 +118,15 @@ export function ReviewWorkspace(props: Props) {
         <div className="flex items-baseline justify-between">
           <h2 className="text-sm font-semibold">Flags</h2>
           <p className="text-xs text-zinc-500">
-            {open.length} open · {accepted.length} accepted · {findings.length - open.length - accepted.length} dismissed
+            To review: {open.length} · Real issues: {accepted.length} · Not issues: {findings.length - open.length - accepted.length}
           </p>
         </div>
+        {canAct && open.length ? (
+          <p className="text-xs text-zinc-500">
+            <strong className="font-medium text-zinc-700">Real issue</strong> accepts the flag: it has to be fixed before approval.{" "}
+            <strong className="font-medium text-zinc-700">Not an issue</strong> dismisses it, with a reason for the audit trail.
+          </p>
+        ) : null}
         {findings.length === 0 ? (
           <Card className="p-4 text-sm text-zinc-600">No flags on this version. The automated checks found nothing to raise.</Card>
         ) : null}
@@ -196,7 +202,7 @@ function FindingCard({
           </p>
         ) : null}
         <p className="text-xs text-zinc-400">{f.citation}</p>
-        {f.stillPresent ? <Badge tone="amber">Accepted last round and still present</Badge> : null}
+        {f.stillPresent ? <Badge tone="amber">Marked a real issue last round and still in the copy</Badge> : null}
       </div>
 
       {f.status === "open" && canAct ? (
@@ -221,7 +227,7 @@ function FindingCard({
             />
             <div className="flex gap-2">
               <button className={buttonClass.secondary} disabled={pending} onClick={() => onResolve("dismiss", reason, note)}>
-                Dismiss flag
+                Mark not an issue
               </button>
               <button className={buttonClass.ghost} onClick={() => setDismissing(false)}>
                 Cancel
@@ -231,10 +237,10 @@ function FindingCard({
         ) : (
           <div className="mt-3 flex gap-2">
             <button className={buttonClass.secondary} disabled={pending} onClick={() => onResolve("accept")}>
-              Accept
+              Real issue
             </button>
             <button className={buttonClass.secondary} disabled={pending} onClick={() => setDismissing(true)}>
-              Dismiss…
+              Not an issue
             </button>
           </div>
         )
@@ -243,7 +249,7 @@ function FindingCard({
       {f.status !== "open" ? (
         <div className="mt-2 flex items-center justify-between gap-2 border-t border-zinc-100 pt-2 text-xs text-zinc-500">
           <span>
-            {f.status === "accepted" ? "Accepted" : `Dismissed: ${f.dismissReason ?? ""}`}
+            {f.status === "accepted" ? "Real issue" : `Not an issue: ${f.dismissReason ?? ""}`}
             {f.dismissNote ? ` (${f.dismissNote})` : ""}
             {f.carried ? " · carried over from the previous version" : f.resolvedBy ? ` · ${f.resolvedBy.split(" ")[0]}` : ""}
             {f.resolvedAt && !f.carried ? `, ${formatAgo(f.resolvedAt)}` : ""}
@@ -368,20 +374,39 @@ function DecisionPanel(
 
   if (status !== "in_review") return null;
 
+  const total = props.findings.length;
+  const done = total - openCount;
+
   return (
     <Card className="space-y-3 p-4">
-      <p className="text-sm font-semibold">Decision</p>
+      <div className="flex items-baseline justify-between gap-2">
+        <p className="text-sm font-semibold">Decision</p>
+        {total ? (
+          <p className="text-xs text-zinc-500">
+            {done} of {total} flag{total === 1 ? "" : "s"} reviewed
+          </p>
+        ) : null}
+      </div>
+      {total ? (
+        <div className="h-1.5 overflow-hidden rounded-full bg-zinc-100" aria-hidden>
+          <div className="h-full rounded-full bg-indigo-500 transition-all" style={{ width: `${(done / total) * 100}%` }} />
+        </div>
+      ) : null}
       {openCount ? (
-        <p className="text-xs text-zinc-500">
-          Resolve the {openCount} open flag{openCount === 1 ? "" : "s"} to approve or send back. Rejecting or escalating works any time.
+        <p className="text-sm text-zinc-600">
+          <strong className="font-medium text-zinc-900">Next:</strong> mark each flag below as a real issue or not an issue. Then you
+          can approve or send it back. Reject and Escalate work any time.
         </p>
       ) : accepted.length ? (
-        <p className="text-xs text-zinc-500">
-          You accepted {accepted.length} flag{accepted.length === 1 ? "" : "s"}: fix {accepted.length === 1 ? "it" : "them"} yourself with
-          Approve with edits, or send it back to marketing.
+        <p className="text-sm text-zinc-600">
+          <strong className="font-medium text-zinc-900">Next:</strong> {accepted.length} real issue{accepted.length === 1 ? "" : "s"} to
+          fix. <strong className="font-medium text-zinc-900">Approve with edits</strong> fixes {accepted.length === 1 ? "it" : "them"} here;{" "}
+          <strong className="font-medium text-zinc-900">Request changes</strong> sends it back to marketing.
         </p>
       ) : (
-        <p className="text-xs text-zinc-500">All flags resolved.</p>
+        <p className="text-sm text-zinc-600">
+          <strong className="font-medium text-zinc-900">Next:</strong> {total ? "no real issues, so you can approve." : "no flags, so you can approve."}
+        </p>
       )}
 
       {mode === "none" ? (
@@ -396,7 +421,7 @@ function DecisionPanel(
               setEdited(suggested);
               setMode("edit");
             }}
-            title="Apply the accepted fixes yourself and approve, with no round trip"
+            title="Fix the real issues yourself and approve, with no round trip"
           >
             Approve with edits
           </button>
@@ -422,7 +447,7 @@ function DecisionPanel(
       {mode === "edit" ? (
         <div className="space-y-2">
           <p className="text-xs text-zinc-500">
-            The accepted fixes are applied below. Edit anything, then approve. The edited copy is saved as a new version and goes
+            The suggested fixes for the real issues are applied below. Edit anything, then approve. The edited copy is saved as a new version and goes
             through the pattern checks first.
           </p>
           <textarea className={cx(inputClass, "font-mono text-xs")} rows={10} value={edited} onChange={(e) => setEdited(e.target.value)} />
@@ -449,7 +474,7 @@ function DecisionPanel(
       {mode === "changes" || mode === "reject" || mode === "escalate" ? (
         <div className="space-y-2">
           <Label>
-            {mode === "changes" ? "Note to marketing (the accepted flags go with it)" : mode === "reject" ? "Why it's rejected" : "Question for legal"}
+            {mode === "changes" ? "Note to marketing (the real issues go with it)" : mode === "reject" ? "Why it's rejected" : "Question for legal"}
           </Label>
           <textarea className={inputClass} rows={5} value={comment} onChange={(e) => setComment(e.target.value)} />
           <div className="flex gap-2">

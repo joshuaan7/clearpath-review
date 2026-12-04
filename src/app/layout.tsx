@@ -89,7 +89,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
                         persona.id === p ? "bg-white font-medium shadow-sm" : "text-zinc-500 hover:text-zinc-800",
                       )}
                     >
-                      {p === "dana" ? "Dana · Compliance" : "Sam · Marketing"}
+                      {p === "dana" ? "Dana · Compliance reviewer" : "Sam · Marketer"}
                     </button>
                   </form>
                 ))}
@@ -122,22 +122,50 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
         {!hideIntro ? (
           <div className="border-b border-indigo-100 bg-indigo-50">
             <div className="mx-auto flex max-w-7xl items-start gap-4 px-4 py-3 text-sm text-indigo-950">
-              <p className="flex-1">
-                <strong>This is a working demo for a fictional lender, ClearPath Financial.</strong> You&apos;re{" "}
-                {persona.id === "dana" ? (
-                  <>
-                    <strong>Dana</strong>, a marketing compliance analyst. Open the top item in the queue to see the automated
-                    first pass, then accept or dismiss each flag and make a decision. Switch to <strong>Sam (Marketing)</strong>{" "}
-                    to submit your own ad.
-                  </>
-                ) : (
-                  <>
-                    <strong>Sam</strong>, a marketer. Submit an ad (there are samples to start from) and run the pre-check
-                    first. Switch to <strong>Dana (Compliance)</strong> to review it.
-                  </>
-                )}{" "}
-                Everything resets from the Demo menu.
-              </p>
+              <div className="flex-1 space-y-1.5">
+                <p>
+                  <strong>A working demo for a fictional lender, ClearPath Financial.</strong> You&apos;re{" "}
+                  {persona.id === "dana" ? (
+                    <>
+                      <strong>Dana</strong>, who checks every ad against lending law before it runs.
+                    </>
+                  ) : (
+                    <>
+                      <strong>Sam</strong>, a marketer who needs ads approved by compliance before they run.
+                    </>
+                  )}
+                </p>
+                <ol className="list-decimal space-y-0.5 pl-5">
+                  {persona.id === "dana" ? (
+                    <>
+                      <li>
+                        Open a piece in the queue. Try the <strong>MoneyMaven TikTok script</strong>: an affiliate hid a note in it
+                        telling the AI to approve it.
+                      </li>
+                      <li>Each highlight is a flag. Mark it a real issue or not an issue.</li>
+                      <li>
+                        Decide. <strong>Approve with edits</strong> applies the suggested fixes, with no round trip to marketing.
+                      </li>
+                      <li>
+                        Switch to <strong>Sam</strong> in the header to submit your own ad.
+                      </li>
+                    </>
+                  ) : (
+                    <>
+                      <li>
+                        <strong>New submission</strong>, then pick a sample (or paste your own ad).
+                      </li>
+                      <li>
+                        <strong>Run pre-check</strong> runs the same checks compliance uses, live, in a few seconds.
+                      </li>
+                      <li>
+                        Submit, then switch to <strong>Dana</strong> in the header to review it.
+                      </li>
+                    </>
+                  )}
+                </ol>
+                <p className="text-indigo-900/70">Demo menu → Reset demo data puts everything back.</p>
+              </div>
               <form action={dismissIntro}>
                 <button className={buttonClass.ghost}>Got it</button>
               </form>
