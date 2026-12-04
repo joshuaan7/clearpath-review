@@ -392,7 +392,7 @@ export async function decide(
       const leftovers = stillPresent(flags, body);
       if (leftovers.length) {
         return {
-          error: `Accepted flags are still in the copy: ${leftovers.map((f) => `${RULES[f.ruleId].title} ("${f.quote}")`).join("; ")}. Edit them out, or use Request changes.`,
+          error: `Real issues are still in the copy: ${leftovers.map((f) => `${RULES[f.ruleId].title} ("${f.quote}")`).join("; ")}. Edit them out, or send it back to marketing.`,
         };
       }
       // The edited copy also goes through the pattern checks. Flags Dana already

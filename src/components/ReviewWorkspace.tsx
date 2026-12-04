@@ -35,6 +35,7 @@ export function ReviewWorkspace(props: Props) {
   const [dismissingId, setDismissingId] = useState<number | null>(null);
   const [selection, setSelection] = useState<{ start: number; end: number; text: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [decisionError, setDecisionError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const [showDiff, setShowDiff] = useState(false);
 
@@ -53,9 +54,21 @@ export function ReviewWorkspace(props: Props) {
 
   function run(fn: () => Promise<{ error?: string }>, after?: () => void) {
     setError(null);
+    setDecisionError(null);
     startTransition(async () => {
       const r = await fn();
       if (r.error) setError(r.error);
+      else after?.();
+    });
+  }
+
+  // Decisions report errors beside their own buttons, which can be a screen below the top.
+  function runDecision(fn: () => Promise<{ error?: string }>, after?: () => void) {
+    setError(null);
+    setDecisionError(null);
+    startTransition(async () => {
+      const r = await fn();
+      if (r.error) setDecisionError(r.error);
       else after?.();
     });
   }
@@ -171,7 +184,8 @@ export function ReviewWorkspace(props: Props) {
                   accepted={accepted}
                   labels={labels}
                   pending={pending}
-                  run={run}
+                  run={runDecision}
+                  error={decisionError}
                   onBack={byPosition.length ? () => setFocusId(byPosition[0].id) : undefined}
                 />
               ) : focused ? (
@@ -191,13 +205,13 @@ export function ReviewWorkspace(props: Props) {
               ) : null}
               {findings.length ? <FlagList flags={byPosition} labels={labels} activeId={focused?.id ?? null} onPick={focusFlag} /> : null}
               {!deciding ? (
-                <DecisionPanel {...props} stage="review" openCount={open.length} accepted={accepted} labels={labels} pending={pending} run={run} />
+                <DecisionPanel {...props} stage="review" openCount={open.length} accepted={accepted} labels={labels} pending={pending} run={runDecision} error={decisionError} />
               ) : null}
             </>
           ) : (
             <>
               {props.isCurrent ? (
-                <DecisionPanel {...props} stage="decide" openCount={open.length} accepted={accepted} labels={labels} pending={pending} run={run} />
+                <DecisionPanel {...props} stage="decide" openCount={open.length} accepted={accepted} labels={labels} pending={pending} run={runDecision} error={decisionError} />
               ) : (
                 <Notice>This is an earlier version. Decisions happen on the latest one.</Notice>
               )}
@@ -653,6 +667,7 @@ function DecisionPanel(
     labels: Map<number, number>;
     pending: boolean;
     run: Run;
+    error: string | null;
     onBack?: () => void;
   },
 ) {
@@ -696,6 +711,7 @@ function DecisionPanel(
           <Label>Legal&apos;s answer</Label>
           <textarea className={inputClass} rows={3} value={comment} onChange={(e) => setComment(e.target.value)} />
         </div>
+        {props.error ? <Notice tone="red">{props.error}</Notice> : null}
         <button className={buttonClass.primary} disabled={pending || !comment.trim()} onClick={() => submit("legal_response", { comment })}>
           Record answer and return to review
         </button>
@@ -705,6 +721,9 @@ function DecisionPanel(
 
   if (status !== "in_review") return null;
 
+  const handEdits = accepted.filter((f) => !f.fix && f.quote);
+  const errorNote = props.error ? <Notice tone="red">{props.error}</Notice> : null;
+
   const forms = (
     <>
       {mode === "edit" ? (
@@ -713,7 +732,19 @@ function DecisionPanel(
             The suggested fixes for the real issues are applied below. Edit anything, then approve. The edited copy is saved as a new
             version and goes through the pattern checks first.
           </p>
+          {handEdits.length ? (
+            <Notice tone="amber">
+              Rewrite {handEdits.length === 1 ? "this line" : "these lines"} yourself first, since {handEdits.length === 1 ? "it has" : "they have"} no
+              suggested fix:{" "}
+              {handEdits.map((f, i) => (
+                <span key={f.id}>
+                  {i ? "; " : ""}&ldquo;{f.quote}&rdquo;
+                </span>
+              ))}
+            </Notice>
+          ) : null}
           <textarea className={cx(inputClass, "font-mono text-xs")} rows={10} value={edited} onChange={(e) => setEdited(e.target.value)} />
+          {errorNote}
           <details className="text-sm">
             <summary className="cursor-pointer text-xs text-zinc-500">Preview changes</summary>
             <div className="mt-2 rounded border border-zinc-200 p-2">
@@ -740,6 +771,7 @@ function DecisionPanel(
             {mode === "changes" ? "Note to marketing (the real issues go with it)" : mode === "reject" ? "Why it's rejected" : "Question for legal"}
           </Label>
           <textarea className={inputClass} rows={5} value={comment} onChange={(e) => setComment(e.target.value)} />
+          {errorNote}
           <div className="flex gap-2">
             <button
               className={mode === "reject" ? buttonClass.danger : buttonClass.primary}
@@ -831,6 +863,7 @@ function DecisionPanel(
 
       {mode === "none" ? (
         <div className="space-y-2.5">
+          {errorNote}
           {accepted.length ? (
             <>
               <button
