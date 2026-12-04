@@ -51,7 +51,7 @@ export default async function SubmissionsPage(props: PageProps<"/submissions">) 
           return (
             <Link
               key={t.id}
-              href={active ? "/submissions" : `/submissions?tab=${t.id}`}
+              href={active ? "/submissions" : `/submissions?tab=${t.id}`} scroll={false}
               className={cx(
                 "rounded-lg border bg-white px-4 py-3 transition-colors hover:border-zinc-300",
                 active ? "border-indigo-400 ring-1 ring-indigo-200" : "border-zinc-200",
@@ -69,13 +69,13 @@ export default async function SubmissionsPage(props: PageProps<"/submissions">) 
           {tab ? `${tab.label}: ${items.length}` : `All ${items.length}, the ones that need you first`}
         </span>
         {tab ? (
-          <Link href="/submissions" className="text-xs font-medium text-indigo-700 hover:underline">
+          <Link href="/submissions" scroll={false} className="text-xs font-medium text-indigo-700 hover:underline">
             Show all
           </Link>
         ) : null}
       </div>
 
-      <div className="space-y-2">
+      <div className="min-h-[28rem] space-y-2">
         {items.length === 0 ? <Card className="p-6 text-center text-sm text-zinc-500">Nothing here.</Card> : null}
         {items.map((s) => {
           const due = formatDue(s.dueAt);

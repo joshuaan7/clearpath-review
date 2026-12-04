@@ -129,7 +129,10 @@ export function ReviewWorkspace(props: Props) {
           total={findings.length}
           deciding={deciding}
           onBackToFlags={deciding && byPosition.length ? () => setFocusId(byPosition[0].id) : undefined}
-          onMore={(m) => setStopMode(m)}
+          onMore={(m) => {
+            setDecisionError(null);
+            setStopMode(m);
+          }}
         />
       ) : null}
 
@@ -191,7 +194,10 @@ export function ReviewWorkspace(props: Props) {
                   mode={stopMode}
                   pending={pending}
                   error={decisionError}
-                  onCancel={() => setStopMode(null)}
+                  onCancel={() => {
+                    setDecisionError(null);
+                    setStopMode(null);
+                  }}
                   onSubmit={(comment) =>
                     runDecision(() => decide(submissionId, stopMode === "reject" ? "reject" : "escalate", { comment }), () => setStopMode(null))
                   }
@@ -205,6 +211,7 @@ export function ReviewWorkspace(props: Props) {
                   pending={pending}
                   run={runDecision}
                   error={decisionError}
+                  onClearError={() => setDecisionError(null)}
                 />
               ) : focused ? (
                 <FocusCard
@@ -226,7 +233,7 @@ export function ReviewWorkspace(props: Props) {
           ) : (
             <>
               {props.isCurrent ? (
-                <DecisionPanel {...props} openCount={open.length} accepted={accepted} labels={labels} pending={pending} run={runDecision} error={decisionError} />
+                <DecisionPanel {...props} openCount={open.length} accepted={accepted} labels={labels} pending={pending} run={runDecision} error={decisionError} onClearError={() => setDecisionError(null)} />
               ) : (
                 <Notice>This is an earlier version. Decisions happen on the latest one.</Notice>
               )}
@@ -758,10 +765,16 @@ function DecisionPanel(
     pending: boolean;
     run: Run;
     error: string | null;
+    onClearError: () => void;
   },
 ) {
   const { submissionId, status, canAct, openCount, accepted, pending, run, body } = props;
-  const [mode, setMode] = useState<"none" | "edit" | "changes" | "reject" | "escalate">("none");
+  const [mode, setModeRaw] = useState<"none" | "edit" | "changes" | "reject" | "escalate">("none");
+  // A refusal belongs to the form it came from: leaving or switching forms clears it.
+  const setMode = (m: "none" | "edit" | "changes" | "reject" | "escalate") => {
+    props.onClearError();
+    setModeRaw(m);
+  };
   const suggested = useMemo(
     () =>
       applyFixes(
@@ -811,6 +824,7 @@ function DecisionPanel(
   if (status !== "in_review") return null;
 
   const handEdits = accepted.filter((f) => !f.fix && f.quote);
+  const unchanged = edited.split("\r\n").join("\n").trim() === body.trim();
   const errorNote = props.error ? <Notice tone="red">{props.error}</Notice> : null;
 
   const forms = (
@@ -833,6 +847,11 @@ function DecisionPanel(
             </Notice>
           ) : null}
           <textarea className={cx(inputClass, "font-mono text-xs")} rows={10} value={edited} onChange={(e) => setEdited(e.target.value)} />
+          {unchanged ? (
+            <p className="text-xs text-zinc-500">
+              No changes yet. Edit the copy above{accepted.length ? "" : ", or cancel and use Approve"}.
+            </p>
+          ) : null}
           {errorNote}
           <details className="text-sm">
             <summary className="cursor-pointer text-xs text-zinc-500">Preview changes</summary>
@@ -841,7 +860,12 @@ function DecisionPanel(
             </div>
           </details>
           <div className="flex gap-2">
-            <button className={buttonClass.primary} disabled={pending} onClick={() => submit("approve_with_edits", { editedBody: edited })}>
+            <button
+              className={buttonClass.primary}
+              disabled={pending || unchanged}
+              title={unchanged ? "Change something first" : undefined}
+              onClick={() => submit("approve_with_edits", { editedBody: edited })}
+            >
               Approve edited copy
             </button>
             <button className={buttonClass.ghost} onClick={() => setEdited(suggested)}>

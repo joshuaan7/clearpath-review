@@ -107,7 +107,7 @@ export default async function QueuePage(props: PageProps<"/queue">) {
         {tiles.map((t) => (
           <Link
             key={t.label}
-            href={t.href}
+            href={t.href} scroll={false}
             className={cx(
               "rounded-lg border bg-white px-4 py-3 transition-colors hover:border-zinc-300",
               t.active ? "border-indigo-400 ring-1 ring-indigo-200" : "border-zinc-200",
@@ -129,7 +129,7 @@ export default async function QueuePage(props: PageProps<"/queue">) {
             {RISKS.filter((r) => byRisk[r]).map((r) => (
               <Link
                 key={r}
-                href={hrefWith({ view: "open" }, { risk: r })}
+                href={hrefWith({ view: "open" }, { risk: r })} scroll={false}
                 title={`${byRisk[r]} ${RISK_LABEL[r].toLowerCase()} risk`}
                 className={cx("h-full", r === "high" ? "bg-red-500" : r === "medium" ? "bg-amber-400" : "bg-zinc-400")}
                 style={{ width: `${(byRisk[r] / waiting.length) * 100}%` }}
@@ -139,7 +139,7 @@ export default async function QueuePage(props: PageProps<"/queue">) {
         ) : null}
         <div className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-zinc-600">
           {RISKS.map((r) => (
-            <Link key={r} href={hrefWith({ view: "open" }, { risk: r })} className="inline-flex items-center gap-1.5 hover:text-zinc-900">
+            <Link key={r} href={hrefWith({ view: "open" }, { risk: r })} scroll={false} className="inline-flex items-center gap-1.5 hover:text-zinc-900">
               <span className={cx("size-2 rounded-full", r === "high" ? "bg-red-500" : r === "medium" ? "bg-amber-400" : "bg-zinc-400")} />
               {RISK_LABEL[r]} risk: {byRisk[r]}
             </Link>
@@ -152,7 +152,7 @@ export default async function QueuePage(props: PageProps<"/queue">) {
           {VIEWS.map((v) => (
             <Link
               key={v.id}
-              href={hrefWith(f, { view: v.id, due: null })}
+              href={hrefWith(f, { view: v.id, due: null })} scroll={false}
               className={cx(
                 "-mb-px border-b-2 px-3 py-2",
                 f.view === v.id ? "border-indigo-600 font-medium text-zinc-900" : "border-transparent text-zinc-500 hover:text-zinc-800",
@@ -187,14 +187,15 @@ export default async function QueuePage(props: PageProps<"/queue">) {
             <Badge tone={f.due === "overdue" ? "red" : "amber"}>{f.due === "overdue" ? "Overdue only" : "Due in 24 hours only"}</Badge>
           ) : null}
           {filtered ? (
-            <Link href={hrefWith({ view: f.view }, {})} className="text-xs font-medium text-indigo-700 hover:underline">
+            <Link href={hrefWith({ view: f.view }, {})} scroll={false} className="text-xs font-medium text-indigo-700 hover:underline">
               Clear filters
             </Link>
           ) : null}
         </div>
       </div>
 
-      <Card className="overflow-x-auto">
+      {/* A steady height, so a filter with fewer rows doesn't pull the page up under you. */}
+      <Card className="min-h-[28rem] overflow-x-auto">
         <table className="w-full min-w-[760px] text-sm">
           <thead className="border-b border-zinc-200 text-left text-xs text-zinc-500">
             <tr>
@@ -213,7 +214,7 @@ export default async function QueuePage(props: PageProps<"/queue">) {
                   {filtered ? (
                     <>
                       No pieces match these filters.{" "}
-                      <Link href={hrefWith({ view: f.view }, {})} className="text-indigo-700 hover:underline">
+                      <Link href={hrefWith({ view: f.view }, {})} scroll={false} className="text-indigo-700 hover:underline">
                         Clear filters
                       </Link>
                     </>
@@ -278,7 +279,7 @@ function FilterGroup({ label, options }: { label: string; options: { label: stri
       {options.map((o) => (
         <Link
           key={o.label}
-          href={o.href}
+          href={o.href} scroll={false}
           className={cx(
             "rounded-full px-2.5 py-1 text-xs ring-1 ring-inset",
             o.on ? "bg-indigo-600 text-white ring-indigo-600" : "bg-white text-zinc-700 ring-zinc-300 hover:bg-zinc-50",
