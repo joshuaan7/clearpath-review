@@ -17,11 +17,13 @@ export function formatDay(d: Date | string): string {
   return date.toLocaleDateString("en-US", { timeZone: TZ, month: "short", day: "numeric" });
 }
 
+// Hours under a day, then whole days (31 hours is "1 day").
 function span(ms: number): string {
-  const hours = Math.round(Math.abs(ms) / 3_600_000);
+  const hours = Math.floor(Math.abs(ms) / 3_600_000);
   if (hours < 1) return "under an hour";
-  if (hours < 36) return `${hours}h`;
-  return `${Math.round(hours / 24)}d`;
+  if (hours < 24) return `${hours}h`;
+  const days = Math.floor(hours / 24);
+  return days === 1 ? "1 day" : `${days} days`;
 }
 
 export function formatDue(due: Date | string, now = new Date()): { text: string; overdue: boolean } {
