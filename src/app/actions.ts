@@ -401,7 +401,8 @@ export async function decide(
         (f) => !flags.some((d) => d.status === "dismissed" && d.ruleId === f.ruleId && normalizeQuote(d.quote) === normalizeQuote(f.quote)),
       );
       if (recheck.length) {
-        return { error: `The edited copy still has problems: ${[...new Set(recheck.map((f) => RULES[f.ruleId].title))].join("; ")}.` };
+        const problems = [...new Set(recheck.map((f) => (f.quote ? `${RULES[f.ruleId].title} ("${f.quote}")` : RULES[f.ruleId].title)))];
+        return { error: `The edited copy still has problems: ${problems.join("; ")}. Change those words, then approve.` };
       }
       const number = version.number + 1;
       await saveVersion({ submissionId, number, body, author: DANA, note: "Edited by compliance.", analysis: { findings: [], ai: AI_SKIPPED }, at: base.at });
