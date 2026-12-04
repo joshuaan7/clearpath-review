@@ -77,7 +77,7 @@ My estimate (not a measurement) is that reviewer time per piece drops from about
 1. Affiliate page monitoring: re-check approved pages on a schedule and flag drift.
 2. Images and PDFs through the same checks.
 3. Rule and product-term editing by compliance, versioned, with in-flight pieces re-checked.
-4. SSO, roles, reviewer assignment and SLA alerts.
+4. SSO, roles, reviewer assignment and SLA alerts, plus a second sign-off when a reviewer's own edits go beyond the suggested fixes (today the reviewer approves their own rewrite).
 5. Grow the test set from real dismissals.
 6. Auto-approval for tiny edits to approved pieces, only under conditions compliance signs off on.
 7. State-specific rules as configuration.

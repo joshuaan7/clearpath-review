@@ -33,7 +33,7 @@ Each line: what I chose, what I chose against, and why. Made before writing code
 |---|---|---|
 | Every flag must be accepted or dismissed (with a one-click reason) before approving or sending back | A warning only | The record of why a reviewer overrode the AI is what an examiner asks for, and it's how noisy rules show up. |
 | Accepting a flag blocks plain Approve; approve with edits refuses copy that still contains an accepted, unfixed flag | Trusting the reviewer to remember | Accepting means "this is a real problem". (Found while testing.) |
-| Approve with edits: the analyst applies accepted fixes, the edit is saved as a compliance-authored version and re-checked | Sending every small fix back | Removes a whole round for "add APR"-sized changes. Compliance teams commonly approve "as revised". |
+| Approve with edits: the analyst applies accepted fixes, the edit is saved as a compliance-authored version and re-checked | Sending every small fix back | Removes a whole round for "add APR"-sized changes. Compliance teams commonly approve "as revised". The limit: the reviewer approves their own rewrite, so anything bigger than a fix should go back with Send back, and with real roles, edits beyond the suggested fixes get a second sign-off (roadmap). |
 | Pre-check for marketers, who can't dismiss flags | No pre-check, or letting marketers dismiss | Cheapest way to cut rework rounds; dismissing stays a compliance decision. |
 | Reviewers can select text and add their own flag | Only automated flags | The checks will miss things; without this the analyst falls back to email. |
 | Resubmissions show a diff; flags dismissed on unchanged text stay dismissed | Re-reviewing from scratch | Round two only shows what's new. |
