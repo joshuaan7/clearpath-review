@@ -32,7 +32,7 @@ export default async function MetricsPage() {
     const acc = mine.filter((f) => f.status === "accepted").length;
     return { id, raised: mine.length, accepted: acc, rate: mine.length ? acc / mine.length : 0 };
   })
-    .filter((r) => r.raised > 0)
+    .filter((r) => r.raised >= 5) // too few to judge below that
     .sort((a, b) => a.rate - b.rate);
 
   // Decisions per week, last 6 weeks.
@@ -76,20 +76,20 @@ export default async function MetricsPage() {
         <Card className="p-4">
           <h2 className="text-sm font-semibold">Which checks are noisy?</h2>
           <p className="mb-3 mt-1 text-xs text-zinc-500">
-            Share of each rule&apos;s automated flags that reviewers accepted. Below 70% means reviewers spend time dismissing it:
-            the rule or the prompt needs tuning.
+            Share of each rule&apos;s automated flags that reviewers accepted (rules with at least 5 resolved flags). Below 70%
+            means reviewers spend time dismissing it: the rule or the prompt needs tuning.
           </p>
           <div className="space-y-2">
             {perRule.map((r) => (
-              <div key={r.id} className="grid grid-cols-[minmax(0,1fr)_160px_48px] items-center gap-3 text-sm">
+              <div key={r.id} className="grid grid-cols-[minmax(0,1fr)_140px_92px] items-center gap-3 text-sm">
                 <span className="truncate" title={RULES[r.id].title}>
                   {RULES[r.id].title}
                 </span>
                 <div className="h-2 rounded-full bg-zinc-100">
                   <div className={cx("h-2 rounded-full", r.rate < 0.7 ? "bg-amber-500" : "bg-indigo-500")} style={{ width: `${r.rate * 100}%` }} />
                 </div>
-                <span className="text-right tabular-nums text-zinc-600" title={`${r.accepted} of ${r.raised} accepted`}>
-                  {pct(r.rate)}
+                <span className="text-right tabular-nums text-zinc-600">
+                  {pct(r.rate)} <span className="text-xs text-zinc-400">of {r.raised}</span>
                 </span>
               </div>
             ))}
