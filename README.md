@@ -99,6 +99,4 @@ src/app/review/[id]        the reviewer's screen
 evals/                     labeled test ads and the scoring script
 ```
 
-To run locally: `npm install`, put `DATABASE_URL` (Postgres) and `ANTHROPIC_API_KEY` in `.env.local`, then `npm run db:push`, `npm run db:guards` (makes versions and audit events reject edits), `npm run db:seed` (demo data from saved AI results, no API calls) and `npm run dev`.
-
 Rule citations were checked against the regulations and statutes themselves ([docs/research/citations.md](docs/research/citations.md)); where a rule goes beyond the law (the NMLS ID is state law; "Equal Housing Lender" is required of banks, not ClearPath), it's marked as ClearPath policy. Not legal advice. ClearPath Financial and all data here are fictional.
