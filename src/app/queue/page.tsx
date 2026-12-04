@@ -1,51 +1,197 @@
 import Link from "next/link";
-import { Badge, Card, PageTitle, RiskBadge, StatusBadge, cx } from "@/components/ui";
-import { CHANNEL_LABELS, PRODUCT_LABELS, submissionRef } from "@/lib/domain";
+import { Badge, Card, RiskBadge, StatusBadge, cx } from "@/components/ui";
+import { CHANNEL_LABELS, PRODUCTS, PRODUCT_LABELS, submissionRef, type Risk, type Status } from "@/lib/domain";
 import { formatAgo, formatDue, formatWhen } from "@/lib/format";
-import { listQueue, queueCounts } from "@/lib/queries";
+import { listAll, sortByRiskThenDue, type QueueItem } from "@/lib/queries";
 import { getPersonaId } from "@/lib/session";
 
-const TABS = [
-  { id: "open", label: "Needs review" },
-  { id: "legal", label: "With legal" },
-  { id: "decided", label: "Sent back & decided" },
-] as const;
+const VIEWS = [
+  { id: "open", label: "Needs review", statuses: ["in_review"] },
+  { id: "legal", label: "With legal", statuses: ["with_legal"] },
+  { id: "marketing", label: "Back with marketing", statuses: ["changes_requested"] },
+  { id: "decided", label: "Decided", statuses: ["approved", "rejected"] },
+] as const satisfies readonly { id: string; label: string; statuses: readonly Status[] }[];
+
+type ViewId = (typeof VIEWS)[number]["id"];
+type Filters = { view: ViewId; risk?: Risk; product?: string; source?: "affiliate" | "own"; due?: "overdue" | "soon" };
+
+const RISKS: Risk[] = ["high", "medium", "low"];
+const RISK_LABEL: Record<Risk, string> = { high: "High", medium: "Medium", low: "Low" };
+const DAY = 24 * 3_600_000;
+
+// Server component: rendered once per request, so reading the clock here is fine.
+function requestTime(): number {
+  return Date.now();
+}
+
+function one(v: string | string[] | undefined): string | undefined {
+  return Array.isArray(v) ? v[0] : v;
+}
+
+function readFilters(sp: Record<string, string | string[] | undefined>): Filters {
+  const view = VIEWS.find((v) => v.id === one(sp.view))?.id ?? "open";
+  const risk = RISKS.find((r) => r === one(sp.risk));
+  const product = (PRODUCTS as readonly string[]).find((p) => p === one(sp.product));
+  const s = one(sp.source);
+  const d = one(sp.due);
+  return {
+    view,
+    risk,
+    product,
+    source: s === "affiliate" || s === "own" ? s : undefined,
+    due: view === "open" && (d === "overdue" || d === "soon") ? d : undefined,
+  };
+}
+
+// A link to the queue with some filters changed; null removes one.
+function hrefWith(f: Filters, change: Partial<Record<keyof Filters, string | null>>): string {
+  const next: Record<string, string | undefined> = { ...f };
+  for (const [k, v] of Object.entries(change)) next[k] = v ?? undefined;
+  if (next.view !== "open") delete next.due;
+  const q = new URLSearchParams();
+  for (const k of ["view", "risk", "product", "source", "due"] as const) {
+    const v = next[k];
+    if (v && !(k === "view" && v === "open")) q.set(k, v);
+  }
+  const s = q.toString();
+  return s ? `/queue?${s}` : "/queue";
+}
+
+function matches(s: QueueItem, f: Filters, now: number): boolean {
+  if (f.risk && s.risk !== f.risk) return false;
+  if (f.product && s.product !== f.product) return false;
+  if (f.source === "affiliate" && !s.partner) return false;
+  if (f.source === "own" && s.partner) return false;
+  if (f.due === "overdue" && s.dueAt.getTime() >= now) return false;
+  if (f.due === "soon" && (s.dueAt.getTime() < now || s.dueAt.getTime() - now > DAY)) return false;
+  return true;
+}
 
 export default async function QueuePage(props: PageProps<"/queue">) {
-  const sp = await props.searchParams;
-  const tab = TABS.find((x) => x.id === sp.tab)?.id ?? "open";
-  const [items, counts, persona] = await Promise.all([listQueue(tab), queueCounts(), getPersonaId()]);
+  const f = readFilters(await props.searchParams);
+  const [all, persona] = await Promise.all([listAll(), getPersonaId()]);
+  const now = requestTime();
+
+  const inView = (id: ViewId) => all.filter((s) => (VIEWS.find((v) => v.id === id)!.statuses as readonly Status[]).includes(s.status));
+  const waiting = inView("open");
+  const overdue = waiting.filter((s) => s.dueAt.getTime() < now).length;
+  const dueSoon = waiting.filter((s) => s.dueAt.getTime() >= now && s.dueAt.getTime() - now <= DAY).length;
+  const byRisk = Object.fromEntries(RISKS.map((r) => [r, waiting.filter((s) => s.risk === r).length])) as Record<Risk, number>;
+  const fromAffiliates = waiting.filter((s) => s.partner).length;
+
+  const shown = inView(f.view).filter((s) => matches(s, f, now));
+  const items = f.view === "open" ? sortByRiskThenDue(shown) : shown;
+  const filtered = Boolean(f.risk || f.product || f.source || f.due);
+  const onOpen = f.view === "open";
+
+  const tiles = [
+    { label: "Waiting on compliance", value: waiting.length, href: "/queue", active: onOpen && !filtered },
+    { label: "Overdue", value: overdue, href: hrefWith({ view: "open" }, { due: "overdue" }), active: f.due === "overdue", alert: overdue > 0 },
+    { label: "Due in 24 hours", value: dueSoon, href: hrefWith({ view: "open" }, { due: "soon" }), active: f.due === "soon" },
+    { label: "High risk", value: byRisk.high, href: hrefWith({ view: "open" }, { risk: "high" }), active: onOpen && f.risk === "high" && !f.due },
+    { label: "From affiliates", value: fromAffiliates, href: hrefWith({ view: "open" }, { source: "affiliate" }), active: onOpen && f.source === "affiliate" && !f.due },
+    { label: "With legal", value: inView("legal").length, href: "/queue?view=legal", active: f.view === "legal" && !filtered },
+  ];
 
   return (
-    <>
-      <PageTitle
-        title="Review queue"
-        subtitle={
-          <>
-            {counts.open} waiting on compliance
-            {counts.overdue ? <span className="text-red-600"> · {counts.overdue} overdue</span> : null} · {counts.legal} with legal ·{" "}
-            {counts.withMarketing} back with marketing. Sorted by risk, then due date.
-          </>
-        }
-      />
-      {persona !== "dana" ? (
-        <p className="mb-4 text-sm text-zinc-500">You&apos;re viewing as Sam. Switch to Dana to review.</p>
-      ) : null}
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-semibold tracking-tight">Review queue</h1>
+          <p className="mt-1 text-sm text-zinc-500">Everything waiting on compliance at a glance. Click a number to see those pieces.</p>
+        </div>
+        {persona !== "dana" ? <p className="text-sm text-zinc-500">You&apos;re viewing as Sam. Switch to Dana to review.</p> : null}
+      </div>
 
-      <div className="mb-4 flex gap-1 border-b border-zinc-200 text-sm">
-        {TABS.map((x) => (
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+        {tiles.map((t) => (
           <Link
-            key={x.id}
-            href={x.id === "open" ? "/queue" : `/queue?tab=${x.id}`}
+            key={t.label}
+            href={t.href}
             className={cx(
-              "-mb-px border-b-2 px-3 py-2",
-              tab === x.id ? "border-indigo-600 font-medium text-zinc-900" : "border-transparent text-zinc-500 hover:text-zinc-800",
+              "rounded-lg border bg-white px-4 py-3 transition-colors hover:border-zinc-300",
+              t.active ? "border-indigo-400 ring-1 ring-indigo-200" : "border-zinc-200",
             )}
           >
-            {x.label}
-            {x.id === "open" ? ` (${counts.open})` : x.id === "legal" ? ` (${counts.legal})` : ""}
+            <span className={cx("block text-2xl font-semibold tabular-nums", t.alert ? "text-red-600" : "text-zinc-900")}>{t.value}</span>
+            <span className="mt-0.5 block text-xs text-zinc-600">{t.label}</span>
           </Link>
         ))}
+      </div>
+
+      <Card className="space-y-2 px-4 py-3">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <p className="text-sm font-medium">What&apos;s waiting, by risk</p>
+          <p className="text-xs text-zinc-500">Risk sets the order and the due date: high 3 business days, medium 2, low 1. Mortgage is always high.</p>
+        </div>
+        {waiting.length ? (
+          <div className="flex h-3 overflow-hidden rounded-full bg-zinc-100">
+            {RISKS.filter((r) => byRisk[r]).map((r) => (
+              <Link
+                key={r}
+                href={hrefWith({ view: "open" }, { risk: r })}
+                title={`${byRisk[r]} ${RISK_LABEL[r].toLowerCase()} risk`}
+                className={cx("h-full", r === "high" ? "bg-red-500" : r === "medium" ? "bg-amber-400" : "bg-zinc-400")}
+                style={{ width: `${(byRisk[r] / waiting.length) * 100}%` }}
+              />
+            ))}
+          </div>
+        ) : null}
+        <div className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-zinc-600">
+          {RISKS.map((r) => (
+            <Link key={r} href={hrefWith({ view: "open" }, { risk: r })} className="inline-flex items-center gap-1.5 hover:text-zinc-900">
+              <span className={cx("size-2 rounded-full", r === "high" ? "bg-red-500" : r === "medium" ? "bg-amber-400" : "bg-zinc-400")} />
+              {RISK_LABEL[r]} risk: {byRisk[r]}
+            </Link>
+          ))}
+        </div>
+      </Card>
+
+      <div className="space-y-3">
+        <div className="flex flex-wrap gap-1 border-b border-zinc-200 text-sm">
+          {VIEWS.map((v) => (
+            <Link
+              key={v.id}
+              href={hrefWith(f, { view: v.id, due: null })}
+              className={cx(
+                "-mb-px border-b-2 px-3 py-2",
+                f.view === v.id ? "border-indigo-600 font-medium text-zinc-900" : "border-transparent text-zinc-500 hover:text-zinc-800",
+              )}
+            >
+              {v.label} ({inView(v.id).length})
+            </Link>
+          ))}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
+          <FilterGroup
+            label="Risk"
+            options={[{ label: "All", href: hrefWith(f, { risk: null }), on: !f.risk }, ...RISKS.map((r) => ({ label: RISK_LABEL[r], href: hrefWith(f, { risk: r }), on: f.risk === r }))]}
+          />
+          <FilterGroup
+            label="Product"
+            options={[
+              { label: "All", href: hrefWith(f, { product: null }), on: !f.product },
+              ...PRODUCTS.map((p) => ({ label: PRODUCT_LABELS[p], href: hrefWith(f, { product: p }), on: f.product === p })),
+            ]}
+          />
+          <FilterGroup
+            label="Source"
+            options={[
+              { label: "All", href: hrefWith(f, { source: null }), on: !f.source },
+              { label: "Our own", href: hrefWith(f, { source: "own" }), on: f.source === "own" },
+              { label: "Affiliates", href: hrefWith(f, { source: "affiliate" }), on: f.source === "affiliate" },
+            ]}
+          />
+          {f.due ? (
+            <Badge tone={f.due === "overdue" ? "red" : "amber"}>{f.due === "overdue" ? "Overdue only" : "Due in 24 hours only"}</Badge>
+          ) : null}
+          {filtered ? (
+            <Link href={hrefWith({ view: f.view }, {})} className="text-xs font-medium text-indigo-700 hover:underline">
+              Clear filters
+            </Link>
+          ) : null}
+        </div>
       </div>
 
       <Card className="overflow-x-auto">
@@ -57,14 +203,23 @@ export default async function QueuePage(props: PageProps<"/queue">) {
               <th className="px-4 py-2 font-medium">Product · channel</th>
               <th className="px-4 py-2 font-medium">Round</th>
               <th className="px-4 py-2 font-medium">Flags</th>
-              <th className="px-4 py-2 font-medium">{tab === "open" ? "Due" : "Status"}</th>
+              <th className="px-4 py-2 font-medium">{onOpen ? "Due" : "Status"}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-zinc-100">
             {items.length === 0 ? (
               <tr>
                 <td colSpan={6} className="px-4 py-10 text-center text-zinc-500">
-                  Nothing here.
+                  {filtered ? (
+                    <>
+                      No pieces match these filters.{" "}
+                      <Link href={hrefWith({ view: f.view }, {})} className="text-indigo-700 hover:underline">
+                        Clear filters
+                      </Link>
+                    </>
+                  ) : (
+                    "Nothing here."
+                  )}
                 </td>
               </tr>
             ) : null}
@@ -94,11 +249,11 @@ export default async function QueuePage(props: PageProps<"/queue">) {
                     {s.openFlags ? (
                       <span className="font-medium text-zinc-900">{s.openFlags} to review</span>
                     ) : (
-                      <span className="text-zinc-500">{s.totalFlags ? "all resolved" : "none"}</span>
+                      <span className="text-zinc-500">{s.totalFlags ? "all answered" : "none"}</span>
                     )}
                   </td>
                   <td className="px-4 py-3">
-                    {tab === "open" ? (
+                    {onOpen ? (
                       <span className={cx(due.overdue ? "font-medium text-red-600" : "text-zinc-600")} title={formatWhen(s.dueAt)}>
                         {due.text}
                       </span>
@@ -112,9 +267,26 @@ export default async function QueuePage(props: PageProps<"/queue">) {
           </tbody>
         </table>
       </Card>
-      <p className="mt-3 text-xs text-zinc-500">
-        Due dates follow risk: low risk 1 business day, medium 2, high 3. Mortgage is always high risk.
-      </p>
-    </>
+    </div>
+  );
+}
+
+function FilterGroup({ label, options }: { label: string; options: { label: string; href: string; on: boolean }[] }) {
+  return (
+    <div className="flex flex-wrap items-center gap-1">
+      <span className="mr-1 text-xs text-zinc-500">{label}</span>
+      {options.map((o) => (
+        <Link
+          key={o.label}
+          href={o.href}
+          className={cx(
+            "rounded-full px-2.5 py-1 text-xs ring-1 ring-inset",
+            o.on ? "bg-indigo-600 text-white ring-indigo-600" : "bg-white text-zinc-700 ring-zinc-300 hover:bg-zinc-50",
+          )}
+        >
+          {o.label}
+        </Link>
+      ))}
+    </div>
   );
 }

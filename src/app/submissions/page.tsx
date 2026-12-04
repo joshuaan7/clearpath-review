@@ -1,10 +1,10 @@
 import Link from "next/link";
-import { Badge, Card, PageTitle, RiskBadge, StatusBadge, buttonClass } from "@/components/ui";
-import { CHANNEL_LABELS, PRODUCT_LABELS, submissionRef } from "@/lib/domain";
+import { Badge, Card, RiskBadge, StatusBadge, buttonClass, cx } from "@/components/ui";
+import { CHANNEL_LABELS, PRODUCT_LABELS, submissionRef, type Status } from "@/lib/domain";
 import { formatAgo, formatDue } from "@/lib/format";
 import { listMine } from "@/lib/queries";
 
-const NEXT_STEP: Record<string, string> = {
+const NEXT_STEP: Record<Status, string> = {
   in_review: "With compliance",
   with_legal: "Compliance asked legal a question",
   changes_requested: "Your turn: changes requested",
@@ -12,26 +12,81 @@ const NEXT_STEP: Record<string, string> = {
   rejected: "Rejected",
 };
 
-export default async function SubmissionsPage() {
-  const items = await listMine();
-  const yourTurn = items.filter((s) => s.status === "changes_requested").length;
+// Sam's tabs, in the order he cares about: what needs him first.
+const TABS = [
+  { id: "yours", label: "Needs your changes", statuses: ["changes_requested"] },
+  { id: "compliance", label: "With compliance", statuses: ["in_review", "with_legal"] },
+  { id: "approved", label: "Approved", statuses: ["approved"] },
+  { id: "rejected", label: "Rejected", statuses: ["rejected"] },
+] as const satisfies readonly { id: string; label: string; statuses: readonly Status[] }[];
+
+const ORDER: Record<Status, number> = { changes_requested: 0, in_review: 1, with_legal: 1, approved: 2, rejected: 3 };
+
+export default async function SubmissionsPage(props: PageProps<"/submissions">) {
+  const sp = await props.searchParams;
+  const tabParam = Array.isArray(sp.tab) ? sp.tab[0] : sp.tab;
+  const tab = TABS.find((x) => x.id === tabParam);
+  const all = await listMine();
+  const count = (statuses: readonly Status[]) => all.filter((s) => statuses.includes(s.status)).length;
+  const items = (tab ? all.filter((s) => (tab.statuses as readonly Status[]).includes(s.status)) : all).sort(
+    (a, b) => ORDER[a.status] - ORDER[b.status],
+  );
+
   return (
-    <>
-      <PageTitle
-        title="My submissions"
-        subtitle={yourTurn ? `${yourTurn} sent back to you with changes requested.` : "Everything you've sent to compliance."}
-        right={
-          <Link href="/submissions/new" className={buttonClass.primary}>
-            New submission
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-semibold tracking-tight">My submissions</h1>
+          <p className="mt-1 text-sm text-zinc-500">Everything you&apos;ve sent to compliance. Click a number to see those pieces.</p>
+        </div>
+        <Link href="/submissions/new" className={buttonClass.primary}>
+          New submission
+        </Link>
+      </div>
+
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {TABS.map((t) => {
+          const n = count(t.statuses);
+          const active = tab?.id === t.id;
+          return (
+            <Link
+              key={t.id}
+              href={active ? "/submissions" : `/submissions?tab=${t.id}`}
+              className={cx(
+                "rounded-lg border bg-white px-4 py-3 transition-colors hover:border-zinc-300",
+                active ? "border-indigo-400 ring-1 ring-indigo-200" : "border-zinc-200",
+              )}
+            >
+              <span className={cx("block text-2xl font-semibold tabular-nums", t.id === "yours" && n ? "text-amber-700" : "text-zinc-900")}>{n}</span>
+              <span className="mt-0.5 block text-xs text-zinc-600">{t.label}</span>
+            </Link>
+          );
+        })}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        <span className="text-zinc-600">
+          {tab ? `${tab.label}: ${items.length}` : `All ${items.length}, the ones that need you first`}
+        </span>
+        {tab ? (
+          <Link href="/submissions" className="text-xs font-medium text-indigo-700 hover:underline">
+            Show all
           </Link>
-        }
-      />
+        ) : null}
+      </div>
+
       <div className="space-y-2">
+        {items.length === 0 ? <Card className="p-6 text-center text-sm text-zinc-500">Nothing here.</Card> : null}
         {items.map((s) => {
           const due = formatDue(s.dueAt);
           return (
             <Link key={s.id} href={`/submissions/${s.id}`} className="block">
-              <Card className="flex flex-wrap items-center gap-x-6 gap-y-2 p-4 hover:border-zinc-300">
+              <Card
+                className={cx(
+                  "flex flex-wrap items-center gap-x-6 gap-y-2 p-4 hover:border-zinc-300",
+                  s.status === "changes_requested" && "border-amber-300 bg-amber-50/40",
+                )}
+              >
                 <div className="min-w-0 flex-1">
                   <p className="font-medium">{s.title}</p>
                   <p className="mt-0.5 text-xs text-zinc-500">
@@ -53,6 +108,6 @@ export default async function SubmissionsPage() {
           );
         })}
       </div>
-    </>
+    </div>
   );
 }

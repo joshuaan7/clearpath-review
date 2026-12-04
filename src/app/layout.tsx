@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import Link from "next/link";
 import { dismissIntro, resetDemoAction, setPersona } from "@/app/actions";
+import { Menu } from "@/components/Menu";
 import { buttonClass, cx } from "@/components/ui";
 import { formatAgo } from "@/lib/format";
 import { notificationsFor } from "@/lib/queries";
@@ -54,7 +55,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
               ))}
             </nav>
             <div className="ml-auto flex items-center gap-3">
-              <details className="relative">
+              <Menu className="relative">
                 <summary className="flex cursor-pointer list-none items-center gap-1 rounded px-2 py-1 text-sm text-zinc-600 hover:bg-zinc-100">
                   Activity
                   {notes.length ? <span className="rounded-full bg-indigo-600 px-1.5 text-xs text-white">{notes.length}</span> : null}
@@ -78,7 +79,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
                   ))}
                   <p className="px-2 pt-2 text-xs text-zinc-400">In production these would also go out by email or Slack.</p>
                 </div>
-              </details>
+              </Menu>
 
               <div className="flex items-center rounded-md bg-zinc-100 p-0.5 text-sm" role="group" aria-label="Switch persona">
                 {(["dana", "sam"] as const).map((p) => (
@@ -95,7 +96,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
                 ))}
               </div>
 
-              <details className="relative">
+              <Menu className="relative">
                 <summary className="cursor-pointer list-none rounded px-2 py-1 text-sm text-zinc-600 hover:bg-zinc-100">Demo ▾</summary>
                 <div className="absolute right-0 z-20 mt-2 w-64 space-y-1 rounded-lg border border-zinc-200 bg-white p-2 text-sm shadow-lg">
                   <form action={resetDemoAction}>
@@ -114,7 +115,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
                     README and code
                   </a>
                 </div>
-              </details>
+              </Menu>
             </div>
           </div>
         </header>

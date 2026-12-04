@@ -55,6 +55,21 @@ export async function queueCounts() {
   };
 }
 
+// Every live piece (not the metrics history), with flag counts. The queue page
+// filters and counts in memory: a compliance team's open work is tens of pieces.
+export async function listAll(): Promise<QueueItem[]> {
+  const subs = await db()
+    .select()
+    .from(t.submissions)
+    .where(eq(t.submissions.demoHistory, false))
+    .orderBy(desc(t.submissions.updatedAt));
+  return withFlagCounts(subs);
+}
+
+export function sortByRiskThenDue(items: QueueItem[]): QueueItem[] {
+  return [...items].sort((a, b) => RISK_ORDER[a.risk] - RISK_ORDER[b.risk] || a.dueAt.getTime() - b.dueAt.getTime());
+}
+
 export async function listMine(): Promise<QueueItem[]> {
   const subs = await db()
     .select()

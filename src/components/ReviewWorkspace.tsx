@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { addReviewerFlag, decide, resolveFinding, type DecisionKind } from "@/app/actions";
 import { CopyWithFlags } from "@/components/CopyWithFlags";
+import { Menu } from "@/components/Menu";
 import { DiffView } from "@/components/DiffView";
 import { Badge, Card, Label, Notice, SeverityDot, buttonClass, cx, inputClass } from "@/components/ui";
 import { DISMISS_REASONS, type Status } from "@/lib/domain";
@@ -33,6 +34,7 @@ export function ReviewWorkspace(props: Props) {
   const { submissionId, canAct, body, findings } = props;
   const [focusId, setFocusId] = useState<number | null>(null);
   const [dismissingId, setDismissingId] = useState<number | null>(null);
+  const [stopMode, setStopMode] = useState<"reject" | "escalate" | null>(null);
   const [selection, setSelection] = useState<{ start: number; end: number; text: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [decisionError, setDecisionError] = useState<string | null>(null);
@@ -121,7 +123,15 @@ export function ReviewWorkspace(props: Props) {
 
   return (
     <div className="space-y-5">
-      {guided ? <Stepper done={findings.length - open.length} total={findings.length} deciding={deciding} /> : null}
+      {guided ? (
+        <Stepper
+          done={findings.length - open.length}
+          total={findings.length}
+          deciding={deciding}
+          onBackToFlags={deciding && byPosition.length ? () => setFocusId(byPosition[0].id) : undefined}
+          onMore={(m) => setStopMode(m)}
+        />
+      ) : null}
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_440px]">
         {/* The copy ------------------------------------------------------------ */}
@@ -176,17 +186,25 @@ export function ReviewWorkspace(props: Props) {
 
           {guided ? (
             <>
-              {deciding ? (
+              {stopMode ? (
+                <StopForm
+                  mode={stopMode}
+                  pending={pending}
+                  error={decisionError}
+                  onCancel={() => setStopMode(null)}
+                  onSubmit={(comment) =>
+                    runDecision(() => decide(submissionId, stopMode === "reject" ? "reject" : "escalate", { comment }), () => setStopMode(null))
+                  }
+                />
+              ) : deciding ? (
                 <DecisionPanel
                   {...props}
-                  stage="decide"
                   openCount={0}
                   accepted={accepted}
                   labels={labels}
                   pending={pending}
                   run={runDecision}
                   error={decisionError}
-                  onBack={byPosition.length ? () => setFocusId(byPosition[0].id) : undefined}
                 />
               ) : focused ? (
                 <FocusCard
@@ -204,14 +222,11 @@ export function ReviewWorkspace(props: Props) {
                 />
               ) : null}
               {findings.length ? <FlagList flags={byPosition} labels={labels} activeId={focused?.id ?? null} onPick={focusFlag} /> : null}
-              {!deciding ? (
-                <DecisionPanel {...props} stage="review" openCount={open.length} accepted={accepted} labels={labels} pending={pending} run={runDecision} error={decisionError} />
-              ) : null}
             </>
           ) : (
             <>
               {props.isCurrent ? (
-                <DecisionPanel {...props} stage="decide" openCount={open.length} accepted={accepted} labels={labels} pending={pending} run={runDecision} error={decisionError} />
+                <DecisionPanel {...props} openCount={open.length} accepted={accepted} labels={labels} pending={pending} run={runDecision} error={decisionError} />
               ) : (
                 <Notice>This is an earlier version. Decisions happen on the latest one.</Notice>
               )}
@@ -246,7 +261,19 @@ export function ReviewWorkspace(props: Props) {
   );
 }
 
-function Stepper({ done, total, deciding }: { done: number; total: number; deciding: boolean }) {
+function Stepper({
+  done,
+  total,
+  deciding,
+  onBackToFlags,
+  onMore,
+}: {
+  done: number;
+  total: number;
+  deciding: boolean;
+  onBackToFlags?: () => void;
+  onMore: (m: "reject" | "escalate") => void;
+}) {
   const dot = (active: boolean) =>
     cx(
       "grid size-6 shrink-0 place-items-center rounded-full text-xs font-semibold",
@@ -255,11 +282,19 @@ function Stepper({ done, total, deciding }: { done: number; total: number; decid
   return (
     <Card className="space-y-3 px-5 py-4">
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-        <div className="flex items-center gap-2.5">
-          <span className={dot(!deciding)}>1</span>
-          <span className={cx("text-sm font-semibold", deciding && "text-zinc-600")}>Review each flag</span>
-          <span className="text-sm text-zinc-500">{total ? `${done} of ${total} done` : "no flags on this version"}</span>
-        </div>
+        {onBackToFlags ? (
+          <button className="group flex items-center gap-2.5" onClick={onBackToFlags} title="Back to the flags">
+            <span className={dot(false)}>1</span>
+            <span className="text-sm font-semibold text-zinc-600 group-hover:text-indigo-700 group-hover:underline">Review each flag</span>
+            <span className="text-sm text-zinc-500">{`${done} of ${total} done`}</span>
+          </button>
+        ) : (
+          <div className="flex items-center gap-2.5">
+            <span className={dot(!deciding)}>1</span>
+            <span className={cx("text-sm font-semibold", deciding && "text-zinc-600")}>Review each flag</span>
+            <span className="text-sm text-zinc-500">{total ? `${done} of ${total} done` : "no flags on this version"}</span>
+          </div>
+        )}
         <span className="hidden h-px w-12 bg-zinc-300 sm:block" aria-hidden />
         <div className="flex items-center gap-2.5">
           <span className={dot(deciding)}>2</span>
@@ -268,11 +303,67 @@ function Stepper({ done, total, deciding }: { done: number; total: number; decid
         <span className="text-sm text-zinc-500 sm:ml-auto">
           {deciding ? "Every flag has an answer." : "The decision opens once every flag has an answer."}
         </span>
+        <Menu className="relative">
+          <summary className="flex cursor-pointer list-none items-center gap-1 rounded-md px-2 py-1 text-sm text-zinc-600 ring-1 ring-inset ring-zinc-300 hover:bg-zinc-50">
+            More actions ▾
+          </summary>
+          <div className="absolute right-0 z-20 mt-2 w-72 space-y-1 rounded-lg border border-zinc-200 bg-white p-2 text-sm shadow-lg">
+            <button className="w-full rounded px-2 py-1.5 text-left hover:bg-zinc-50" onClick={() => onMore("escalate")}>
+              Escalate to legal
+              <span className="block text-xs text-zinc-500">A question the rules don&apos;t settle. The piece waits for their answer.</span>
+            </button>
+            <button className="w-full rounded px-2 py-1.5 text-left text-red-700 hover:bg-red-50" onClick={() => onMore("reject")}>
+              Reject
+              <span className="block text-xs text-zinc-500">It can&apos;t run in any form. For fixes, send it back instead.</span>
+            </button>
+          </div>
+        </Menu>
       </div>
       <div className="h-1.5 overflow-hidden rounded-full bg-zinc-100" aria-hidden>
         <div className="h-full rounded-full bg-indigo-500 transition-all" style={{ width: `${total ? (done / total) * 100 : 100}%` }} />
       </div>
     </Card>
+  );
+}
+
+// Reject or escalate: rare, so they live under More actions and work at any point.
+function StopForm({
+  mode,
+  pending,
+  error,
+  onCancel,
+  onSubmit,
+}: {
+  mode: "reject" | "escalate";
+  pending: boolean;
+  error: string | null;
+  onCancel: () => void;
+  onSubmit: (comment: string) => void;
+}) {
+  const [comment, setComment] = useState("");
+  const reject = mode === "reject";
+  return (
+    <div className={cx("space-y-3 rounded-xl border-[1.5px] bg-white p-5", reject ? "border-red-300" : "border-sky-300")}>
+      <h2 className="text-lg font-semibold">{reject ? "Reject this piece" : "Ask legal a question"}</h2>
+      <p className="text-sm leading-relaxed text-zinc-600">
+        {reject
+          ? "For a piece that can't run in any form. Marketing sees your reason. If it only needs fixes, answer the flags and send it back instead."
+          : "The piece waits with legal until you record their answer on this screen."}
+      </p>
+      <div>
+        <Label>{reject ? "Why it's rejected" : "Question for legal"}</Label>
+        <textarea className={inputClass} rows={4} value={comment} onChange={(e) => setComment(e.target.value)} autoFocus />
+      </div>
+      {error ? <Notice tone="red">{error}</Notice> : null}
+      <div className="flex gap-2">
+        <button className={reject ? buttonClass.danger : buttonClass.primary} disabled={pending || !comment.trim()} onClick={() => onSubmit(comment)}>
+          {reject ? "Reject" : "Send to legal"}
+        </button>
+        <button className={buttonClass.ghost} onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
+    </div>
   );
 }
 
@@ -657,21 +748,19 @@ function AddFlagForm({
   );
 }
 
-// "review": only Reject and Escalate, which work at any point.
-// "decide": the real issues, what Approve with edits will change, and every decision.
+// The decision: the real issues, what Approve with edits will change, and the two
+// everyday choices. Reject and Escalate live under More actions (StopForm).
 function DecisionPanel(
   props: Props & {
-    stage: "review" | "decide";
     openCount: number;
     accepted: FindingView[];
     labels: Map<number, number>;
     pending: boolean;
     run: Run;
     error: string | null;
-    onBack?: () => void;
   },
 ) {
-  const { submissionId, status, canAct, openCount, accepted, pending, run, body, stage } = props;
+  const { submissionId, status, canAct, openCount, accepted, pending, run, body } = props;
   const [mode, setMode] = useState<"none" | "edit" | "changes" | "reject" | "escalate">("none");
   const suggested = useMemo(
     () =>
@@ -789,39 +878,6 @@ function DecisionPanel(
     </>
   );
 
-  const stopEarly = (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-      <button className="text-red-700 hover:underline disabled:text-zinc-400" disabled={pending} onClick={() => { setComment(""); setMode("reject"); }}>
-        Reject
-      </button>
-      <button className="text-zinc-700 hover:underline disabled:text-zinc-400" disabled={pending} onClick={() => { setComment(""); setMode("escalate"); }}>
-        Escalate to legal
-      </button>
-      {props.onBack ? (
-        <button className="text-indigo-700 hover:underline sm:ml-auto" onClick={props.onBack}>
-          Back to the flags
-        </button>
-      ) : null}
-    </div>
-  );
-
-  if (stage === "review") {
-    return (
-      <Card className="space-y-3 px-4 py-3">
-        {mode === "none" ? (
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-            <span className="text-xs text-zinc-500">
-              {openCount} flag{openCount === 1 ? "" : "s"} to go. These work at any point:
-            </span>
-            {stopEarly}
-          </div>
-        ) : (
-          forms
-        )}
-      </Card>
-    );
-  }
-
   const byHand = accepted.filter((f) => !f.fix).length;
   const total = props.findings.length;
 
@@ -908,7 +964,6 @@ function DecisionPanel(
               </button>
             </>
           )}
-          {stopEarly}
         </div>
       ) : (
         forms
