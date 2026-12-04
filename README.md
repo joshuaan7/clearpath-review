@@ -61,7 +61,7 @@ My estimate (not a measurement) is that reviewer time per piece drops from about
 - **Real login and permissions.** A persona switcher instead; production needs SSO and roles. It lets you click straight in.
 - **Monitoring live affiliate pages.** The top roadmap item (affiliates edit pages after approval), but it's a crawler and a scheduler, not the review bottleneck the brief describes.
 - **Images, PDFs and video.** Text only for now; second on the roadmap.
-- **Email/Slack, a rule editor, reviewer assignment, importing from a URL.** Notifications are in-app, rules are read-only pages, and risk tier sets order and due date.
+- **Email/Slack, a rule editor, reviewer assignment, importing from a URL.** Notifications are in-app, rules are read-only pages, and risk tier sets order (after anything overdue) and due date.
 
 ## If PromptArmor reviewed this tool as a vendor
 

@@ -24,6 +24,9 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
   const persona = await getPersona();
   const [notes, hideIntro, seenAt] = await Promise.all([notificationsFor(persona.id), introDismissed(), activitySeenAt(persona.id)]);
   const unread = new Set(notes.filter((n) => n.at.getTime() > seenAt).map((n) => n.id));
+  // Closing the menu marks read up to the newest item shown, not the moment it closed,
+  // so something that arrives while it's open stays unread.
+  const newestShown = Math.max(0, ...notes.map((n) => n.at.getTime()));
   const nav =
     persona.id === "dana"
       ? [
@@ -56,12 +59,13 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
               ))}
             </nav>
             <div className="ml-auto flex items-center gap-3">
-              <Menu className="relative" onClose={unread.size ? markActivitySeen : undefined}>
+              <Menu className="relative" onClose={unread.size ? markActivitySeen.bind(null, newestShown) : undefined}>
                 <summary className="flex cursor-pointer list-none items-center gap-1 rounded px-2 py-1 text-sm text-zinc-600 hover:bg-zinc-100">
                   Activity
                   {unread.size ? (
-                    <span className="rounded-full bg-indigo-600 px-1.5 text-xs text-white" aria-label={`${unread.size} new`}>
+                    <span className="rounded-full bg-indigo-600 px-1.5 text-xs text-white">
                       {unread.size}
+                      <span className="sr-only"> new</span>
                     </span>
                   ) : null}
                 </summary>
@@ -77,7 +81,12 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
                       className="block rounded px-2 py-1.5 text-sm hover:bg-zinc-50"
                     >
                       <span className="flex items-center gap-1.5 font-medium">
-                        {unread.has(n.id) ? <span className="size-1.5 shrink-0 rounded-full bg-indigo-600" aria-label="New" /> : null}
+                        {unread.has(n.id) ? (
+                          <>
+                            <span className="size-1.5 shrink-0 rounded-full bg-indigo-600" aria-hidden />
+                            <span className="sr-only">New:</span>
+                          </>
+                        ) : null}
                         {n.title}
                       </span>
                       <span className="block text-xs text-zinc-500">

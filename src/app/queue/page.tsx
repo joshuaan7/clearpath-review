@@ -45,14 +45,18 @@ function one(v: string | string[] | undefined): string | undefined {
   return Array.isArray(v) ? v[0] : v;
 }
 
+// Needs review shows Due where the other tabs show Status.
+function sortFits(sort: SortKey, view: ViewId): boolean {
+  return sort !== (view === "open" ? "status" : "due");
+}
+
 function readFilters(sp: Record<string, string | string[] | undefined>): Filters {
   const view = VIEWS.find((v) => v.id === one(sp.view))?.id ?? "open";
   const risk = RISKS.find((r) => r === one(sp.risk));
   const product = (PRODUCTS as readonly string[]).find((p) => p === one(sp.product));
   const s = one(sp.source);
   const d = one(sp.due);
-  // Needs review shows Due where the other tabs show Status.
-  const sort = SORTS.find((k) => k === one(sp.sort) && k !== (view === "open" ? "status" : "due"));
+  const sort = SORTS.find((k) => k === one(sp.sort) && sortFits(k, view));
   const dir = one(sp.dir);
   return {
     view,
@@ -174,7 +178,7 @@ export default async function QueuePage(props: PageProps<"/queue">) {
       <Card className="space-y-2 px-4 py-3">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <p className="text-sm font-medium">What&apos;s waiting, by risk</p>
-          <p className="text-xs text-zinc-500">Due dates by risk: high 3 business days, medium 2, low 1. Mortgage is always high.</p>
+          <p className="text-xs text-zinc-500">Overdue first, then by risk. Due dates: high 3 business days, medium 2, low 1. Mortgage is always high.</p>
         </div>
         {waiting.length ? (
           <div className="flex h-3 overflow-hidden rounded-full bg-zinc-100">
@@ -204,7 +208,8 @@ export default async function QueuePage(props: PageProps<"/queue">) {
           {VIEWS.map((v) => (
             <Link
               key={v.id}
-              href={hrefWith(f, { view: v.id, due: null })} scroll={false}
+              href={hrefWith(f, { view: v.id, due: null, ...(f.sort && !sortFits(f.sort, v.id) ? { sort: null, dir: null } : {}) })}
+              scroll={false}
               className={cx(
                 "-mb-px border-b-2 px-3 py-2",
                 f.view === v.id ? "border-indigo-600 font-medium text-zinc-900" : "border-transparent text-zinc-500 hover:text-zinc-800",

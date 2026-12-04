@@ -60,11 +60,13 @@ export async function dismissIntro() {
   refresh();
 }
 
-// Everything in the Activity menu has been seen. Called when the menu closes, so
-// the new items stay marked while it's open.
-export async function markActivitySeen() {
+// The Activity menu has been seen up to its newest item (`upTo`, ms). Called when the
+// menu closes, so the new items stay marked while it's open.
+export async function markActivitySeen(upTo: number) {
+  if (!Number.isFinite(upTo) || upTo <= 0) return;
   const store = await cookies();
-  store.set(`seen-${await getPersonaId()}`, String(Date.now()), { path: "/", sameSite: "lax", maxAge: 60 * 60 * 24 * 30 });
+  const at = Math.min(upTo, Date.now());
+  store.set(`seen-${await getPersonaId()}`, String(at), { path: "/", sameSite: "lax", maxAge: 60 * 60 * 24 * 30 });
 }
 
 export async function resetDemoAction() {
