@@ -174,7 +174,7 @@ export default async function QueuePage(props: PageProps<"/queue">) {
       <Card className="space-y-2 px-4 py-3">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <p className="text-sm font-medium">What&apos;s waiting, by risk</p>
-          <p className="text-xs text-zinc-500">Overdue pieces come first, then risk sets the order and the due date: high 3 business days, medium 2, low 1. Mortgage is always high.</p>
+          <p className="text-xs text-zinc-500">Due dates by risk: high 3 business days, medium 2, low 1. Mortgage is always high.</p>
         </div>
         {waiting.length ? (
           <div className="flex h-3 overflow-hidden rounded-full bg-zinc-100">

@@ -124,7 +124,16 @@ export function ReviewWorkspace(props: Props) {
           done={findings.length - open.length}
           total={findings.length}
           deciding={deciding}
-          onBackToFlags={deciding && byPosition.length ? () => focusFlag(byPosition[0].id) : undefined}
+          onFlags={deciding && byPosition.length ? () => focusFlag(byPosition[0].id) : !deciding && stopMode ? () => setStopMode(null) : undefined}
+          onDecide={
+            (!deciding && open.length === 0) || (deciding && stopMode)
+              ? () => {
+                  setFocusId(null);
+                  setDismissingId(null);
+                  setStopMode(null);
+                }
+              : undefined
+          }
           onMore={(m) => {
             setDecisionError(null);
             setStopMode(m);
@@ -174,7 +183,7 @@ export function ReviewWorkspace(props: Props) {
                 }
               />
             ) : (
-              <p className="text-xs text-zinc-500">Something the checks missed? Select the words in the ad to add your own flag.</p>
+              <p className="text-xs text-zinc-500">Missed something? Select words in the ad to add a flag.</p>
             )
           ) : null}
         </div>
@@ -265,48 +274,67 @@ export function ReviewWorkspace(props: Props) {
   );
 }
 
+// The two steps as tabs: the one you're on is highlighted, the other is a click away.
+// Decide stays greyed out until every flag has an answer.
 function Stepper({
   done,
   total,
   deciding,
-  onBackToFlags,
+  onFlags,
+  onDecide,
   onMore,
 }: {
   done: number;
   total: number;
   deciding: boolean;
-  onBackToFlags?: () => void;
+  onFlags?: () => void;
+  onDecide?: () => void;
   onMore: (m: "reject" | "escalate") => void;
 }) {
-  const dot = (active: boolean) =>
+  const tab = (active: boolean, enabled: boolean) =>
+    cx(
+      "flex min-h-10 items-center gap-2.5 rounded-lg px-3 text-sm font-semibold ring-1 ring-inset transition-colors",
+      active
+        ? "bg-indigo-50 text-indigo-900 ring-indigo-300"
+        : enabled
+          ? "bg-white text-zinc-800 ring-zinc-300 hover:bg-zinc-50"
+          : "cursor-not-allowed bg-white text-zinc-400 ring-zinc-200",
+    );
+  const dot = (active: boolean, enabled = true) =>
     cx(
       "grid size-6 shrink-0 place-items-center rounded-full text-xs font-semibold",
-      active ? "bg-indigo-600 text-white" : "bg-zinc-100 text-zinc-600 ring-1 ring-inset ring-zinc-300",
+      active ? "bg-indigo-600 text-white" : enabled ? "bg-zinc-100 text-zinc-700 ring-1 ring-inset ring-zinc-300" : "bg-zinc-50 text-zinc-400 ring-1 ring-inset ring-zinc-200",
     );
+  const decideEnabled = deciding || Boolean(onDecide);
   return (
     <Card className="space-y-3 px-5 py-4">
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-        {onBackToFlags ? (
-          <button className="group flex items-center gap-2.5" onClick={onBackToFlags} title="Back to the flags">
-            <span className={dot(false)}>1</span>
-            <span className="text-sm font-semibold text-zinc-600 group-hover:text-indigo-700 group-hover:underline">Review each flag</span>
-            <span className="text-sm text-zinc-500">{`${done} of ${total} done`}</span>
-          </button>
-        ) : (
-          <div className="flex items-center gap-2.5">
-            <span className={dot(!deciding)}>1</span>
-            <span className={cx("text-sm font-semibold", deciding && "text-zinc-600")}>Review each flag</span>
-            <span className="text-sm text-zinc-500">{total ? `${done} of ${total} done` : "no flags on this version"}</span>
-          </div>
-        )}
-        <span className="hidden h-px w-12 bg-zinc-300 sm:block" aria-hidden />
-        <div className="flex items-center gap-2.5">
-          <span className={dot(deciding)}>2</span>
-          <span className={cx("text-sm font-semibold", !deciding && "text-zinc-600")}>Decide</span>
-        </div>
-        <span className="text-sm text-zinc-500 sm:ml-auto">
-          {deciding ? "Every flag has an answer." : "The decision opens once every flag has an answer."}
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          aria-current={!deciding ? "step" : undefined}
+          aria-disabled={!onFlags && deciding}
+          onClick={onFlags}
+          className={tab(!deciding, Boolean(onFlags))}
+        >
+          <span className={dot(!deciding)}>1</span>
+          Review each flag
+          <span className="font-normal text-zinc-500">{total ? `${done} of ${total} done` : "none on this version"}</span>
+        </button>
+        <span aria-hidden className="text-zinc-300">
+          →
         </span>
+        <button
+          type="button"
+          aria-current={deciding ? "step" : undefined}
+          aria-disabled={!decideEnabled}
+          title={decideEnabled ? undefined : "Answer every flag first"}
+          onClick={onDecide}
+          className={tab(deciding, decideEnabled)}
+        >
+          <span className={dot(deciding, decideEnabled)}>2</span>
+          Decide
+        </button>
+        <span className="flex-1" aria-hidden />
         <Menu className="relative">
           <summary className="flex cursor-pointer list-none items-center gap-1 rounded-md px-2 py-1 text-sm text-zinc-600 ring-1 ring-inset ring-zinc-300 hover:bg-zinc-50">
             More actions ▾
@@ -351,7 +379,7 @@ function StopForm({
       <h2 className="text-lg font-semibold">{reject ? "Reject this piece" : "Ask legal a question"}</h2>
       <p className="text-sm leading-relaxed text-zinc-600">
         {reject
-          ? "For a piece that can't run in any form. Marketing sees your reason. If it only needs fixes, answer the flags and send it back instead."
+          ? "Marketing sees your reason."
           : "The piece waits with legal until you record their answer on this screen."}
       </p>
       <div>
@@ -443,6 +471,7 @@ function FocusCard({
             <button
               className="inline-flex min-h-12 flex-1 items-center justify-center gap-2 rounded-lg bg-zinc-900 text-[15px] font-semibold text-white hover:bg-zinc-800 disabled:bg-zinc-300"
               disabled={pending}
+              title="It has to be fixed before approval"
               onClick={() => onResolve("accept")}
             >
               Real issue <Kbd dark>R</Kbd>
@@ -450,15 +479,12 @@ function FocusCard({
             <button
               className="inline-flex min-h-12 flex-1 items-center justify-center gap-2 rounded-lg bg-white text-[15px] font-semibold text-zinc-900 ring-1 ring-inset ring-zinc-300 hover:bg-zinc-50 disabled:text-zinc-400"
               disabled={pending}
+              title="Dismiss it, with a reason for the audit trail"
               onClick={onStartDismiss}
             >
               Not an issue <Kbd>N</Kbd>
             </button>
           </div>
-          <p className="text-xs leading-relaxed text-zinc-500">
-            Real issue: it has to be fixed before approval. Not an issue: dismissed, with a reason for the audit trail. Either way,
-            the next flag opens.
-          </p>
         </div>
       ) : null}
 
@@ -830,8 +856,7 @@ function DecisionPanel(
       {mode === "edit" ? (
         <div className="space-y-2">
           <p className="text-xs text-zinc-500">
-            The suggested fixes for the real issues are applied below. Edit anything, then approve. The edited copy is saved as a new
-            version and goes through the pattern checks first.
+            Fixes applied. Edit anything, then approve. It&apos;s saved as a new version and re-checked.
           </p>
           {handEdits.length ? (
             <Notice tone="amber">
@@ -895,12 +920,10 @@ function DecisionPanel(
     </>
   );
 
-  const byHand = accepted.filter((f) => !f.fix).length;
   const total = props.findings.length;
 
   return (
     <div className="space-y-3.5 rounded-xl border-[1.5px] border-indigo-400 bg-white p-5 shadow-lg shadow-indigo-100">
-      <span className="text-sm font-medium text-indigo-700">Step 2 · Decide</span>
       <h2 className="text-lg font-semibold leading-snug">
         {accepted.length
           ? `${accepted.length} real issue${accepted.length === 1 ? "" : "s"} to fix`
@@ -908,15 +931,11 @@ function DecisionPanel(
             ? "No real issues. Ready to approve."
             : "No flags on this version. Ready to approve."}
       </h2>
-      <p className="text-[15px] leading-relaxed text-zinc-700">
-        {accepted.length
-          ? `Approve with edits applies the suggested fixes now, so the ad doesn't go back to marketing.${
-              byHand ? ` ${byHand === 1 ? "One has" : `${byHand} have`} no suggested fix: you edit ${byHand === 1 ? "it" : "them"} in the next step.` : ""
-            } Or send it back with these issues.`
-          : total
-            ? "Every flag was dismissed with a reason, so you can approve the ad as it is."
-            : "The automated checks found nothing. Read it through, then approve."}
-      </p>
+      {accepted.length ? (
+        <p className="text-[15px] leading-relaxed text-zinc-700">Approve with edits applies these fixes, so it doesn&apos;t go back to marketing.</p>
+      ) : total ? null : (
+        <p className="text-[15px] leading-relaxed text-zinc-700">The automated checks found nothing. Read it through, then approve.</p>
+      )}
 
       {accepted.length ? (
         <ul className="space-y-2">
