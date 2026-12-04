@@ -1,12 +1,12 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import Link from "next/link";
-import { dismissIntro, resetDemoAction, setPersona } from "@/app/actions";
+import { dismissIntro, markActivitySeen, resetDemoAction, setPersona } from "@/app/actions";
 import { Menu } from "@/components/Menu";
 import { buttonClass, cx } from "@/components/ui";
 import { formatAgo } from "@/lib/format";
 import { notificationsFor } from "@/lib/queries";
-import { getPersona, introDismissed } from "@/lib/session";
+import { activitySeenAt, getPersona, introDismissed } from "@/lib/session";
 import "./globals.css";
 
 const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
@@ -22,7 +22,8 @@ export const dynamic = "force-dynamic";
 
 export default async function RootLayout({ children }: LayoutProps<"/">) {
   const persona = await getPersona();
-  const [notes, hideIntro] = await Promise.all([notificationsFor(persona.id), introDismissed()]);
+  const [notes, hideIntro, seenAt] = await Promise.all([notificationsFor(persona.id), introDismissed(), activitySeenAt(persona.id)]);
+  const unread = new Set(notes.filter((n) => n.at.getTime() > seenAt).map((n) => n.id));
   const nav =
     persona.id === "dana"
       ? [
@@ -55,10 +56,14 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
               ))}
             </nav>
             <div className="ml-auto flex items-center gap-3">
-              <Menu className="relative">
+              <Menu className="relative" onClose={unread.size ? markActivitySeen : undefined}>
                 <summary className="flex cursor-pointer list-none items-center gap-1 rounded px-2 py-1 text-sm text-zinc-600 hover:bg-zinc-100">
                   Activity
-                  {notes.length ? <span className="rounded-full bg-indigo-600 px-1.5 text-xs text-white">{notes.length}</span> : null}
+                  {unread.size ? (
+                    <span className="rounded-full bg-indigo-600 px-1.5 text-xs text-white" aria-label={`${unread.size} new`}>
+                      {unread.size}
+                    </span>
+                  ) : null}
                 </summary>
                 <div className="absolute right-0 z-20 mt-2 w-80 rounded-lg border border-zinc-200 bg-white p-2 shadow-lg">
                   <p className="px-2 py-1 text-xs font-medium text-zinc-500">
@@ -71,7 +76,10 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
                       href={persona.id === "dana" ? `/review/${n.submissionId}` : `/submissions/${n.submissionId}`}
                       className="block rounded px-2 py-1.5 text-sm hover:bg-zinc-50"
                     >
-                      <span className="font-medium">{n.title}</span>
+                      <span className="flex items-center gap-1.5 font-medium">
+                        {unread.has(n.id) ? <span className="size-1.5 shrink-0 rounded-full bg-indigo-600" aria-label="New" /> : null}
+                        {n.title}
+                      </span>
                       <span className="block text-xs text-zinc-500">
                         {n.actor}: {n.message} · {formatAgo(n.at)}
                       </span>

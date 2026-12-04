@@ -13,6 +13,13 @@ export async function getPersona() {
   return { id, ...PERSONAS[id] };
 }
 
+// When this browser last closed the Activity menu as this persona. Per browser, so
+// each visitor to the shared demo has their own unread count.
+export async function activitySeenAt(persona: PersonaId): Promise<number> {
+  const store = await cookies();
+  return Number(store.get(`seen-${persona}`)?.value) || 0;
+}
+
 export async function introDismissed(): Promise<boolean> {
   const store = await cookies();
   return store.get("intro")?.value === "dismissed";

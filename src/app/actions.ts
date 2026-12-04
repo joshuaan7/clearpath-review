@@ -60,10 +60,19 @@ export async function dismissIntro() {
   refresh();
 }
 
+// Everything in the Activity menu has been seen. Called when the menu closes, so
+// the new items stay marked while it's open.
+export async function markActivitySeen() {
+  const store = await cookies();
+  store.set(`seen-${await getPersonaId()}`, String(Date.now()), { path: "/", sameSite: "lax", maxAge: 60 * 60 * 24 * 30 });
+}
+
 export async function resetDemoAction() {
   await resetDemo();
   const store = await cookies();
   store.delete("intro");
+  store.delete("seen-dana");
+  store.delete("seen-sam");
   redirect(homePath(await getPersonaId()));
 }
 

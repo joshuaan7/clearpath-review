@@ -5,8 +5,8 @@ import { usePathname, useSearchParams } from "next/navigation";
 
 // A <details> dropdown that also closes on a click outside it, on Escape, after
 // picking an item in it, and on navigation. Plain <details> only closes when its
-// own summary is clicked again.
-export function Menu({ children, className }: { children: ReactNode; className?: string }) {
+// own summary is clicked again. onClose runs however it closes.
+export function Menu({ children, className, onClose }: { children: ReactNode; className?: string; onClose?: () => void }) {
   const ref = useRef<HTMLDetailsElement>(null);
   const pathname = usePathname();
   const search = useSearchParams();
@@ -35,6 +35,9 @@ export function Menu({ children, className }: { children: ReactNode; className?:
     <details
       ref={ref}
       className={className}
+      onToggle={(e) => {
+        if (!e.currentTarget.open) onClose?.();
+      }}
       onClick={(e) => {
         const hit = (e.target as HTMLElement).closest("a, button");
         // Close after the click has done its work (a form submit or a link).
