@@ -18,11 +18,11 @@ const STATUS_RANK: Record<FindingStatus, number> = { open: 0, accepted: 1, dismi
 
 function markClass(f: FlagMark): string {
   if (f.status === "dismissed") return "underline decoration-dotted decoration-zinc-400 underline-offset-4";
-  if (f.status === "accepted") return "bg-zinc-200/70 underline decoration-zinc-500 underline-offset-4";
+  if (f.status === "accepted") return "bg-amber-100 underline decoration-amber-600 decoration-2 underline-offset-4";
   return f.severity === "high"
     ? "bg-red-100 underline decoration-red-500 decoration-2 underline-offset-4"
     : f.severity === "medium"
-      ? "bg-amber-100 underline decoration-amber-500 decoration-2 underline-offset-4"
+      ? "bg-red-50 underline decoration-red-400 decoration-2 underline-offset-4"
       : "bg-zinc-100 underline decoration-zinc-400 underline-offset-4";
 }
 

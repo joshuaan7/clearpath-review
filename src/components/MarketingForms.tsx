@@ -183,10 +183,10 @@ export function SubmitForm() {
         </div>
         {error ? <Notice tone="red">{error}</Notice> : null}
         <div className="flex flex-wrap gap-2">
-          <button className={buttonClass.secondary} disabled={pending || !body.trim()} onClick={runCheck}>
-            {busy === "check" ? "Checking… (a few seconds)" : "Run pre-check"}
+          <button className={result ? buttonClass.secondary : buttonClass.primary} disabled={pending || !body.trim()} onClick={runCheck}>
+            {busy === "check" ? "Checking… (a few seconds)" : result ? "Run pre-check again" : "Run pre-check"}
           </button>
-          <button className={buttonClass.primary} disabled={pending || !body.trim() || !title.trim()} onClick={submit}>
+          <button className={result ? buttonClass.primary : buttonClass.secondary} disabled={pending || !body.trim() || !title.trim()} onClick={submit}>
             {busy === "submit" ? "Submitting…" : "Submit for review"}
           </button>
         </div>

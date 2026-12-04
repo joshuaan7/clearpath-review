@@ -92,7 +92,7 @@ export default async function QueuePage(props: PageProps<"/queue">) {
                   <td className="px-4 py-3 text-zinc-600">{s.rounds}</td>
                   <td className="px-4 py-3">
                     {s.openFlags ? (
-                      <span className="font-medium text-zinc-900">{s.openFlags} open</span>
+                      <span className="font-medium text-zinc-900">{s.openFlags} to review</span>
                     ) : (
                       <span className="text-zinc-500">{s.totalFlags ? "all resolved" : "none"}</span>
                     )}

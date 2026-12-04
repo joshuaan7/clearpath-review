@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import { addReviewerFlag, decide, resolveFinding, type DecisionKind } from "@/app/actions";
 import { CopyWithFlags } from "@/components/CopyWithFlags";
 import { DiffView } from "@/components/DiffView";
@@ -23,27 +23,33 @@ type Props = {
   previousBody: string | null;
 };
 
+type FlagAction = "accept" | "dismiss" | "reopen";
+type Run = (fn: () => Promise<{ error?: string }>, after?: () => void) => void;
+
+// The review screen. While a piece is in review, Dana works through it in two steps:
+// one flag at a time (answering one opens the next), then the decision. Anyone else,
+// or a piece that's decided or with legal, gets the full list of flags read-only.
 export function ReviewWorkspace(props: Props) {
   const { submissionId, canAct, body, findings } = props;
-  const [activeId, setActiveId] = useState<number | null>(null);
+  const [focusId, setFocusId] = useState<number | null>(null);
+  const [dismissingId, setDismissingId] = useState<number | null>(null);
   const [selection, setSelection] = useState<{ start: number; end: number; text: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const [showDiff, setShowDiff] = useState(false);
 
-  const ordered = useMemo(() => {
-    const rank = { open: 0, accepted: 1, dismissed: 2 };
-    return [...findings].sort(
-      (a, b) => rank[a.status] - rank[b.status] || (a.start ?? 1e9) - (b.start ?? 1e9),
-    );
-  }, [findings]);
-  const labels = useMemo(() => {
-    const byPosition = [...findings].sort((a, b) => (a.start ?? 1e9) - (b.start ?? 1e9) || a.id - b.id);
-    return new Map(byPosition.map((f, i) => [f.id, i + 1]));
-  }, [findings]);
+  const byPosition = useMemo(
+    () => [...findings].sort((a, b) => (a.start ?? 1e9) - (b.start ?? 1e9) || a.id - b.id),
+    [findings],
+  );
+  const labels = useMemo(() => new Map(byPosition.map((f, i) => [f.id, i + 1])), [byPosition]);
+  const open = byPosition.filter((f) => f.status === "open");
+  const accepted = byPosition.filter((f) => f.status === "accepted");
 
-  const open = findings.filter((f) => f.status === "open");
-  const accepted = findings.filter((f) => f.status === "accepted");
+  const guided = canAct && props.isCurrent && props.status === "in_review";
+  const picked = focusId !== null ? (byPosition.find((f) => f.id === focusId) ?? null) : null;
+  const focused = picked ?? (guided ? (open[0] ?? null) : null);
+  const deciding = guided && focused === null;
 
   function run(fn: () => Promise<{ error?: string }>, after?: () => void) {
     setError(null);
@@ -54,101 +60,421 @@ export function ReviewWorkspace(props: Props) {
     });
   }
 
-  function focusFlag(id: number) {
-    setActiveId(id);
-    document.getElementById(`flag-${id}`)?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  function nextOpenAfter(id: number): number | null {
+    const at = byPosition.findIndex((f) => f.id === id);
+    for (let k = 1; k <= byPosition.length; k++) {
+      const f = byPosition[(at + k) % byPosition.length];
+      if (f.id !== id && f.status === "open") return f.id;
+    }
+    return null;
   }
 
-  return (
-    <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_420px]">
-      {/* The copy ------------------------------------------------------------ */}
-      <div className="space-y-3 lg:sticky lg:top-4 lg:self-start">
-        <Card className="p-5">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <p className="text-xs font-medium uppercase tracking-wide text-zinc-500">
-              {showDiff ? `Changes since version ${props.versionNumber - 1}` : `Version ${props.versionNumber}`}
-            </p>
-            {props.previousBody !== null ? (
-              <button className={buttonClass.ghost} onClick={() => setShowDiff((x) => !x)}>
-                {showDiff ? "Show flags" : `Show changes from version ${props.versionNumber - 1}`}
-              </button>
-            ) : null}
-          </div>
-          {showDiff && props.previousBody !== null ? (
-            <DiffView before={props.previousBody} after={body} />
-          ) : (
-            <CopyWithFlags
-              body={body}
-              flags={findings.map((f) => ({ id: f.id, label: labels.get(f.id)!, start: f.start, end: f.end, severity: f.severity, status: f.status }))}
-              activeId={activeId}
-              onFlagClick={focusFlag}
-              onSelectText={canAct ? setSelection : undefined}
-            />
-          )}
-        </Card>
-        {canAct && !showDiff ? (
-          selection ? (
-            <AddFlagForm
-              key={`${selection.start}-${selection.end}`}
-              quote={selection.text}
-              ruleOptions={props.ruleOptions}
-              pending={pending}
-              onCancel={() => setSelection(null)}
-              onSubmit={(v) =>
-                run(
-                  () => addReviewerFlag(submissionId, { quote: selection.text, start: selection.start, end: selection.end, ...v }),
-                  () => setSelection(null),
-                )
-              }
-            />
-          ) : (
-            <p className="text-xs text-zinc-500">Tip: select any words in the copy to add a flag the checks missed.</p>
-          )
-        ) : null}
-      </div>
+  function resolve(f: FindingView, action: FlagAction, reason?: string, note?: string) {
+    const next = action === "reopen" ? f.id : nextOpenAfter(f.id);
+    run(
+      () => resolveFinding(f.id, action, reason, note),
+      () => {
+        setDismissingId(null);
+        setFocusId(next);
+      },
+    );
+  }
 
-      {/* Flags and decision -------------------------------------------------- */}
-      <div className="space-y-4">
-        {error ? <Notice tone="red">{error}</Notice> : null}
-        {props.isCurrent ? (
-          <DecisionPanel {...props} openCount={open.length} accepted={accepted} pending={pending} run={run} />
-        ) : (
-          <Notice>This is an earlier version. Decisions happen on the latest one.</Notice>
-        )}
-        <div className="flex items-baseline justify-between">
-          <h2 className="text-sm font-semibold">Flags</h2>
-          <p className="text-xs text-zinc-500">
-            To review: {open.length} · Real issues: {accepted.length} · Not issues: {findings.length - open.length - accepted.length}
-          </p>
+  function focusFlag(id: number) {
+    setFocusId(id);
+    setDismissingId(null);
+    if (!guided) document.getElementById(`flag-${id}`)?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+
+  // R marks the open flag a real issue, N starts dismissing it. Ignored while typing.
+  useEffect(() => {
+    if (!guided || !focused || focused.status !== "open") return;
+    const current = focused;
+    function onKey(e: KeyboardEvent) {
+      if (pending || e.metaKey || e.ctrlKey || e.altKey) return;
+      const el = e.target as HTMLElement | null;
+      if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable)) return;
+      if (e.key === "r" || e.key === "R") {
+        e.preventDefault();
+        resolve(current, "accept");
+      } else if (e.key === "n" || e.key === "N") {
+        e.preventDefault();
+        setDismissingId(current.id);
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
+  return (
+    <div className="space-y-5">
+      {guided ? <Stepper done={findings.length - open.length} total={findings.length} deciding={deciding} /> : null}
+
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_440px]">
+        {/* The copy ------------------------------------------------------------ */}
+        <div className="space-y-3 lg:sticky lg:top-4 lg:self-start">
+          <Card className="p-5">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs font-medium uppercase tracking-wide text-zinc-500">
+                {showDiff ? `Changes since version ${props.versionNumber - 1}` : `Ad copy · version ${props.versionNumber}`}
+              </p>
+              {props.previousBody !== null ? (
+                <button className={buttonClass.ghost} onClick={() => setShowDiff((x) => !x)}>
+                  {showDiff ? "Show flags" : `Show changes from version ${props.versionNumber - 1}`}
+                </button>
+              ) : null}
+            </div>
+            {showDiff && props.previousBody !== null ? (
+              <DiffView before={props.previousBody} after={body} />
+            ) : (
+              <CopyWithFlags
+                body={body}
+                flags={byPosition.map((f) => ({ id: f.id, label: labels.get(f.id)!, start: f.start, end: f.end, severity: f.severity, status: f.status }))}
+                activeId={focused?.id ?? null}
+                onFlagClick={focusFlag}
+                onSelectText={canAct ? setSelection : undefined}
+              />
+            )}
+          </Card>
+          {canAct && !showDiff ? (
+            selection ? (
+              <AddFlagForm
+                key={`${selection.start}-${selection.end}`}
+                quote={selection.text}
+                ruleOptions={props.ruleOptions}
+                pending={pending}
+                onCancel={() => setSelection(null)}
+                onSubmit={(v) =>
+                  run(
+                    () => addReviewerFlag(submissionId, { quote: selection.text, start: selection.start, end: selection.end, ...v }),
+                    () => setSelection(null),
+                  )
+                }
+              />
+            ) : (
+              <p className="text-xs text-zinc-500">Something the checks missed? Select the words in the ad to add your own flag.</p>
+            )
+          ) : null}
         </div>
-        {canAct && open.length ? (
-          <p className="text-xs text-zinc-500">
-            <strong className="font-medium text-zinc-700">Real issue</strong> accepts the flag: it has to be fixed before approval.{" "}
-            <strong className="font-medium text-zinc-700">Not an issue</strong> dismisses it, with a reason for the audit trail.
-          </p>
-        ) : null}
-        {findings.length === 0 ? (
-          <Card className="p-4 text-sm text-zinc-600">No flags on this version. The automated checks found nothing to raise.</Card>
-        ) : null}
-        <div className="space-y-2">
-          {ordered.map((f) => (
-            <FindingCard
-              key={f.id}
-              f={f}
-              label={labels.get(f.id)!}
-              active={f.id === activeId}
-              canAct={canAct}
-              pending={pending}
-              onFocus={() => setActiveId(f.id)}
-              onResolve={(action, reason, note) => run(() => resolveFinding(f.id, action, reason, note))}
-            />
-          ))}
+
+        {/* Flags and decision -------------------------------------------------- */}
+        <div className="space-y-4">
+          {error ? <Notice tone="red">{error}</Notice> : null}
+
+          {guided ? (
+            <>
+              {deciding ? (
+                <DecisionPanel
+                  {...props}
+                  stage="decide"
+                  openCount={0}
+                  accepted={accepted}
+                  labels={labels}
+                  pending={pending}
+                  run={run}
+                  onBack={byPosition.length ? () => setFocusId(byPosition[0].id) : undefined}
+                />
+              ) : focused ? (
+                <FocusCard
+                  key={focused.id}
+                  f={focused}
+                  label={labels.get(focused.id)!}
+                  total={findings.length}
+                  pending={pending}
+                  dismissing={dismissingId === focused.id}
+                  onStartDismiss={() => setDismissingId(focused.id)}
+                  onCancelDismiss={() => setDismissingId(null)}
+                  onResolve={(action, reason, note) => resolve(focused, action, reason, note)}
+                  onContinue={focused.status !== "open" ? () => setFocusId(null) : undefined}
+                  continueLabel={open.length ? "Next flag to review" : "Go to the decision"}
+                />
+              ) : null}
+              {findings.length ? <FlagList flags={byPosition} labels={labels} activeId={focused?.id ?? null} onPick={focusFlag} /> : null}
+              {!deciding ? (
+                <DecisionPanel {...props} stage="review" openCount={open.length} accepted={accepted} labels={labels} pending={pending} run={run} />
+              ) : null}
+            </>
+          ) : (
+            <>
+              {props.isCurrent ? (
+                <DecisionPanel {...props} stage="decide" openCount={open.length} accepted={accepted} labels={labels} pending={pending} run={run} />
+              ) : (
+                <Notice>This is an earlier version. Decisions happen on the latest one.</Notice>
+              )}
+              <div className="flex items-baseline justify-between">
+                <h2 className="text-sm font-semibold">Flags</h2>
+                <p className="text-xs text-zinc-500">
+                  To review: {open.length} · Real issues: {accepted.length} · Not issues: {findings.length - open.length - accepted.length}
+                </p>
+              </div>
+              {findings.length === 0 ? (
+                <Card className="p-4 text-sm text-zinc-600">No flags on this version. The automated checks found nothing to raise.</Card>
+              ) : null}
+              <div className="space-y-2">
+                {byPosition.map((f) => (
+                  <FindingCard
+                    key={f.id}
+                    f={f}
+                    label={labels.get(f.id)!}
+                    active={f.id === focusId}
+                    canAct={canAct}
+                    pending={pending}
+                    onFocus={() => setFocusId(f.id)}
+                    onResolve={(action, reason, note) => resolve(f, action, reason, note)}
+                  />
+                ))}
+              </div>
+            </>
+          )}
         </div>
       </div>
     </div>
   );
 }
 
+function Stepper({ done, total, deciding }: { done: number; total: number; deciding: boolean }) {
+  const dot = (active: boolean) =>
+    cx(
+      "grid size-6 shrink-0 place-items-center rounded-full text-xs font-semibold",
+      active ? "bg-indigo-600 text-white" : "bg-zinc-100 text-zinc-600 ring-1 ring-inset ring-zinc-300",
+    );
+  return (
+    <Card className="space-y-3 px-5 py-4">
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+        <div className="flex items-center gap-2.5">
+          <span className={dot(!deciding)}>1</span>
+          <span className={cx("text-sm font-semibold", deciding && "text-zinc-600")}>Review each flag</span>
+          <span className="text-sm text-zinc-500">{total ? `${done} of ${total} done` : "no flags on this version"}</span>
+        </div>
+        <span className="hidden h-px w-12 bg-zinc-300 sm:block" aria-hidden />
+        <div className="flex items-center gap-2.5">
+          <span className={dot(deciding)}>2</span>
+          <span className={cx("text-sm font-semibold", !deciding && "text-zinc-600")}>Decide</span>
+        </div>
+        <span className="text-sm text-zinc-500 sm:ml-auto">
+          {deciding ? "Every flag has an answer." : "The decision opens once every flag has an answer."}
+        </span>
+      </div>
+      <div className="h-1.5 overflow-hidden rounded-full bg-zinc-100" aria-hidden>
+        <div className="h-full rounded-full bg-indigo-500 transition-all" style={{ width: `${total ? (done / total) * 100 : 100}%` }} />
+      </div>
+    </Card>
+  );
+}
+
+function Kbd({ children, dark }: { children: string; dark?: boolean }) {
+  return (
+    <kbd className={cx("rounded px-1.5 font-mono text-[11px] font-medium", dark ? "bg-zinc-700 text-zinc-100" : "bg-zinc-100 text-zinc-600")}>
+      {children}
+    </kbd>
+  );
+}
+
+// The one flag Dana is answering, large, with the two answers.
+function FocusCard({
+  f,
+  label,
+  total,
+  pending,
+  dismissing,
+  onStartDismiss,
+  onCancelDismiss,
+  onResolve,
+  onContinue,
+  continueLabel,
+}: {
+  f: FindingView;
+  label: number;
+  total: number;
+  pending: boolean;
+  dismissing: boolean;
+  onStartDismiss: () => void;
+  onCancelDismiss: () => void;
+  onResolve: (action: FlagAction, reason?: string, note?: string) => void;
+  onContinue?: () => void;
+  continueLabel: string;
+}) {
+  const [note, setNote] = useState("");
+  const [other, setOther] = useState(false);
+
+  return (
+    <div className="space-y-3.5 rounded-xl border-[1.5px] border-indigo-400 bg-white p-5 shadow-lg shadow-indigo-100">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-sm font-medium text-indigo-700">
+          Flag {label} of {total}
+        </span>
+        <span className="flex items-center gap-2">
+          <SeverityDot severity={f.severity} />
+          <Badge tone={f.source === "ai" ? "indigo" : f.source === "reviewer" ? "sky" : "zinc"}>{SOURCE_LABELS[f.source]}</Badge>
+        </span>
+      </div>
+      <h2 className="text-lg font-semibold leading-snug">{f.title}</h2>
+      {f.quote ? (
+        <p className="rounded-md bg-red-50 px-3 py-2 text-[15px] italic leading-relaxed text-red-950">&ldquo;{f.quote}&rdquo;</p>
+      ) : (
+        <p className="text-xs font-medium text-zinc-500">Applies to the whole piece</p>
+      )}
+      <p className="text-[15px] leading-relaxed text-zinc-700">{f.explanation}</p>
+      {f.fix ? (
+        <p className="text-sm text-zinc-700">
+          {f.fix.kind === "append" ? "Suggested addition: " : "Suggested fix: "}
+          {f.fix.text ? (
+            <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-emerald-900">{f.fix.text}</span>
+          ) : (
+            <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-emerald-900">remove this text</span>
+          )}
+        </p>
+      ) : null}
+      <p className="text-xs text-zinc-500">{f.citation}</p>
+      {f.stillPresent ? <Badge tone="amber">Marked a real issue last round and still in the copy</Badge> : null}
+
+      {f.status === "open" && !dismissing ? (
+        <div className="space-y-2 pt-1">
+          <div className="flex gap-2.5">
+            <button
+              className="inline-flex min-h-12 flex-1 items-center justify-center gap-2 rounded-lg bg-zinc-900 text-[15px] font-semibold text-white hover:bg-zinc-800 disabled:bg-zinc-300"
+              disabled={pending}
+              onClick={() => onResolve("accept")}
+            >
+              Real issue <Kbd dark>R</Kbd>
+            </button>
+            <button
+              className="inline-flex min-h-12 flex-1 items-center justify-center gap-2 rounded-lg bg-white text-[15px] font-semibold text-zinc-900 ring-1 ring-inset ring-zinc-300 hover:bg-zinc-50 disabled:text-zinc-400"
+              disabled={pending}
+              onClick={onStartDismiss}
+            >
+              Not an issue <Kbd>N</Kbd>
+            </button>
+          </div>
+          <p className="text-xs leading-relaxed text-zinc-500">
+            Real issue: it has to be fixed before approval. Not an issue: dismissed, with a reason for the audit trail. Either way,
+            the next flag opens.
+          </p>
+        </div>
+      ) : null}
+
+      {f.status === "open" && dismissing ? (
+        <div className="space-y-2.5 rounded-lg bg-zinc-50 p-3">
+          <p className="text-sm font-medium">Why isn&apos;t it an issue?</p>
+          <input
+            className={inputClass}
+            placeholder={other ? "What's the reason? (required)" : "Note for the audit trail (optional)"}
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            autoFocus
+          />
+          <div className="flex flex-wrap gap-2">
+            {DISMISS_REASONS.map((r) =>
+              r === "Other" ? (
+                <button
+                  key={r}
+                  disabled={pending}
+                  onClick={() => (other && note.trim() ? onResolve("dismiss", r, note) : setOther(true))}
+                  className={cx(
+                    "min-h-9 rounded-full px-3 text-sm ring-1 ring-inset",
+                    other ? "bg-indigo-600 text-white ring-indigo-600" : "bg-white text-zinc-800 ring-zinc-300 hover:bg-zinc-100",
+                  )}
+                >
+                  {other ? "Dismiss as Other" : "Other"}
+                </button>
+              ) : (
+                <button
+                  key={r}
+                  disabled={pending}
+                  onClick={() => onResolve("dismiss", r, note)}
+                  className="min-h-9 rounded-full bg-white px-3 text-sm text-zinc-800 ring-1 ring-inset ring-zinc-300 hover:bg-zinc-100"
+                >
+                  {r}
+                </button>
+              ),
+            )}
+          </div>
+          <button
+            className={buttonClass.ghost}
+            onClick={() => {
+              setOther(false);
+              onCancelDismiss();
+            }}
+          >
+            Cancel
+          </button>
+        </div>
+      ) : null}
+
+      {f.status !== "open" ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-100 pt-3 text-sm">
+          <span className="text-zinc-600">
+            {f.status === "accepted" ? "You marked this a real issue." : `Not an issue: ${f.dismissReason ?? ""}${f.dismissNote ? ` (${f.dismissNote})` : ""}.`}
+          </span>
+          <span className="flex gap-2">
+            {f.source !== "reviewer" ? (
+              <button className={buttonClass.secondary} disabled={pending} onClick={() => onResolve("reopen")}>
+                Change answer
+              </button>
+            ) : null}
+            {onContinue ? (
+              <button className={buttonClass.primary} onClick={onContinue}>
+                {continueLabel}
+              </button>
+            ) : null}
+          </span>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+// Every flag as one line: where you are, and what's left.
+function FlagList({
+  flags,
+  labels,
+  activeId,
+  onPick,
+}: {
+  flags: FindingView[];
+  labels: Map<number, number>;
+  activeId: number | null;
+  onPick: (id: number) => void;
+}) {
+  return (
+    <Card className="p-2">
+      <p className="px-2 pb-1.5 pt-1 text-xs font-semibold uppercase tracking-wide text-zinc-500">All flags</p>
+      <ul>
+        {flags.map((f) => {
+          const active = f.id === activeId;
+          return (
+            <li key={f.id}>
+              <button
+                onClick={() => onPick(f.id)}
+                className={cx("flex min-h-11 w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left", active ? "bg-indigo-50" : "hover:bg-zinc-50")}
+              >
+                <span
+                  className={cx(
+                    "grid size-5.5 shrink-0 place-items-center rounded-md text-[11px] font-semibold",
+                    active ? "bg-indigo-600 text-white" : f.status === "open" ? "bg-zinc-900 text-white" : "bg-zinc-200 text-zinc-700",
+                  )}
+                >
+                  {labels.get(f.id)}
+                </span>
+                <span className="min-w-0 flex-1 truncate text-sm text-zinc-900">{f.title}</span>
+                <span
+                  className={cx(
+                    "shrink-0 rounded-full px-2 py-0.5 text-xs",
+                    f.status === "accepted" ? "bg-amber-100 text-amber-900" : "bg-zinc-100 text-zinc-700",
+                  )}
+                >
+                  {f.status === "open" ? "To review" : f.status === "accepted" ? "Real issue" : "Not an issue"}
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </Card>
+  );
+}
+
+// Read-only (or with-legal) view of one flag.
 function FindingCard({
   f,
   label,
@@ -164,7 +490,7 @@ function FindingCard({
   canAct: boolean;
   pending: boolean;
   onFocus: () => void;
-  onResolve: (action: "accept" | "dismiss" | "reopen", reason?: string, note?: string) => void;
+  onResolve: (action: FlagAction, reason?: string, note?: string) => void;
 }) {
   const [dismissing, setDismissing] = useState(false);
   const [reason, setReason] = useState<string>(DISMISS_REASONS[0]);
@@ -197,7 +523,7 @@ function FindingCard({
         <p className="text-zinc-800">{f.explanation}</p>
         {f.fix ? (
           <p className="text-zinc-600">
-            <span className="text-xs font-medium text-zinc-500">{f.fix.kind === "append" ? "Suggested addition: " : f.fix.text ? "Suggested fix: " : "Suggested fix: "}</span>
+            <span className="text-xs font-medium text-zinc-500">{f.fix.kind === "append" ? "Suggested addition: " : "Suggested fix: "}</span>
             {f.fix.text ? <span className="rounded bg-emerald-50 px-1 text-emerald-900">{f.fix.text}</span> : <span className="italic">remove this text</span>}
           </p>
         ) : null}
@@ -317,15 +643,20 @@ function AddFlagForm({
   );
 }
 
+// "review": only Reject and Escalate, which work at any point.
+// "decide": the real issues, what Approve with edits will change, and every decision.
 function DecisionPanel(
   props: Props & {
+    stage: "review" | "decide";
     openCount: number;
     accepted: FindingView[];
+    labels: Map<number, number>;
     pending: boolean;
-    run: (fn: () => Promise<{ error?: string }>, after?: () => void) => void;
+    run: Run;
+    onBack?: () => void;
   },
 ) {
-  const { submissionId, status, canAct, openCount, accepted, pending, run, body } = props;
+  const { submissionId, status, canAct, openCount, accepted, pending, run, body, stage } = props;
   const [mode, setMode] = useState<"none" | "edit" | "changes" | "reject" | "escalate">("none");
   const suggested = useMemo(
     () =>
@@ -374,81 +705,13 @@ function DecisionPanel(
 
   if (status !== "in_review") return null;
 
-  const total = props.findings.length;
-  const done = total - openCount;
-
-  return (
-    <Card className="space-y-3 p-4">
-      <div className="flex items-baseline justify-between gap-2">
-        <p className="text-sm font-semibold">Decision</p>
-        {total ? (
-          <p className="text-xs text-zinc-500">
-            {done} of {total} flag{total === 1 ? "" : "s"} reviewed
-          </p>
-        ) : null}
-      </div>
-      {total ? (
-        <div className="h-1.5 overflow-hidden rounded-full bg-zinc-100" aria-hidden>
-          <div className="h-full rounded-full bg-indigo-500 transition-all" style={{ width: `${(done / total) * 100}%` }} />
-        </div>
-      ) : null}
-      {openCount ? (
-        <p className="text-sm text-zinc-600">
-          <strong className="font-medium text-zinc-900">Next:</strong> mark each flag below as a real issue or not an issue. Then you
-          can approve or send it back. Reject and Escalate work any time.
-        </p>
-      ) : accepted.length ? (
-        <p className="text-sm text-zinc-600">
-          <strong className="font-medium text-zinc-900">Next:</strong> {accepted.length} real issue{accepted.length === 1 ? "" : "s"} to
-          fix. <strong className="font-medium text-zinc-900">Approve with edits</strong> fixes {accepted.length === 1 ? "it" : "them"} here;{" "}
-          <strong className="font-medium text-zinc-900">Request changes</strong> sends it back to marketing.
-        </p>
-      ) : (
-        <p className="text-sm text-zinc-600">
-          <strong className="font-medium text-zinc-900">Next:</strong> {total ? "no real issues, so you can approve." : "no flags, so you can approve."}
-        </p>
-      )}
-
-      {mode === "none" ? (
-        <div className="flex flex-wrap gap-2">
-          <button className={buttonClass.primary} disabled={pending || openCount > 0 || accepted.length > 0} onClick={() => submit("approve")}>
-            Approve
-          </button>
-          <button
-            className={buttonClass.secondary}
-            disabled={pending || openCount > 0}
-            onClick={() => {
-              setEdited(suggested);
-              setMode("edit");
-            }}
-            title="Fix the real issues yourself and approve, with no round trip"
-          >
-            Approve with edits
-          </button>
-          <button
-            className={buttonClass.secondary}
-            disabled={pending || openCount > 0}
-            onClick={() => {
-              setComment(changesDraft);
-              setMode("changes");
-            }}
-          >
-            Request changes
-          </button>
-          <button className={buttonClass.danger} disabled={pending} onClick={() => { setComment(""); setMode("reject"); }}>
-            Reject
-          </button>
-          <button className={buttonClass.ghost} disabled={pending} onClick={() => { setComment(""); setMode("escalate"); }}>
-            Escalate to legal
-          </button>
-        </div>
-      ) : null}
-
+  const forms = (
+    <>
       {mode === "edit" ? (
         <div className="space-y-2">
           <p className="text-xs text-zinc-500">
-            The suggested fixes for the real issues are applied below. Edit anything, then approve. The edited copy is saved as a new version and goes
-            through the pattern checks first.
+            The suggested fixes for the real issues are applied below. Edit anything, then approve. The edited copy is saved as a new
+            version and goes through the pattern checks first.
           </p>
           <textarea className={cx(inputClass, "font-mono text-xs")} rows={10} value={edited} onChange={(e) => setEdited(e.target.value)} />
           <details className="text-sm">
@@ -491,6 +754,132 @@ function DecisionPanel(
           </div>
         </div>
       ) : null}
-    </Card>
+    </>
+  );
+
+  const stopEarly = (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+      <button className="text-red-700 hover:underline disabled:text-zinc-400" disabled={pending} onClick={() => { setComment(""); setMode("reject"); }}>
+        Reject
+      </button>
+      <button className="text-zinc-700 hover:underline disabled:text-zinc-400" disabled={pending} onClick={() => { setComment(""); setMode("escalate"); }}>
+        Escalate to legal
+      </button>
+      {props.onBack ? (
+        <button className="text-indigo-700 hover:underline sm:ml-auto" onClick={props.onBack}>
+          Back to the flags
+        </button>
+      ) : null}
+    </div>
+  );
+
+  if (stage === "review") {
+    return (
+      <Card className="space-y-3 px-4 py-3">
+        {mode === "none" ? (
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <span className="text-xs text-zinc-500">
+              {openCount} flag{openCount === 1 ? "" : "s"} to go. These work at any point:
+            </span>
+            {stopEarly}
+          </div>
+        ) : (
+          forms
+        )}
+      </Card>
+    );
+  }
+
+  const byHand = accepted.filter((f) => !f.fix).length;
+  const total = props.findings.length;
+
+  return (
+    <div className="space-y-3.5 rounded-xl border-[1.5px] border-indigo-400 bg-white p-5 shadow-lg shadow-indigo-100">
+      <span className="text-sm font-medium text-indigo-700">Step 2 · Decide</span>
+      <h2 className="text-lg font-semibold leading-snug">
+        {accepted.length
+          ? `${accepted.length} real issue${accepted.length === 1 ? "" : "s"} to fix`
+          : total
+            ? "No real issues. Ready to approve."
+            : "No flags on this version. Ready to approve."}
+      </h2>
+      <p className="text-[15px] leading-relaxed text-zinc-700">
+        {accepted.length
+          ? `Approve with edits applies the suggested fixes now, so the ad doesn't go back to marketing.${
+              byHand ? ` ${byHand === 1 ? "One has" : `${byHand} have`} no suggested fix: you edit ${byHand === 1 ? "it" : "them"} in the next step.` : ""
+            } Or send it back with these issues.`
+          : total
+            ? "Every flag was dismissed with a reason, so you can approve the ad as it is."
+            : "The automated checks found nothing. Read it through, then approve."}
+      </p>
+
+      {accepted.length ? (
+        <ul className="space-y-2">
+          {accepted.map((f) => (
+            <li key={f.id} className="space-y-1 rounded-lg border border-zinc-200 px-3 py-2.5 text-sm">
+              <p className="font-medium">
+                {props.labels.get(f.id)}. {f.title}
+              </p>
+              {f.quote ? <p className="text-red-900 line-through decoration-red-400">{f.quote.length > 100 ? `${f.quote.slice(0, 100)}…` : f.quote}</p> : null}
+              <p className={f.fix ? "text-emerald-800" : "text-amber-800"}>
+                {!f.fix ? "No suggested fix: you edit this before approving" : f.fix.text ? `${f.fix.kind === "append" ? "Add: " : "→ "}${f.fix.text}` : "Removed"}
+              </p>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+
+      {mode === "none" ? (
+        <div className="space-y-2.5">
+          {accepted.length ? (
+            <>
+              <button
+                className="min-h-12 w-full rounded-lg bg-indigo-600 text-[15px] font-semibold text-white hover:bg-indigo-500 disabled:bg-zinc-300"
+                disabled={pending || openCount > 0}
+                onClick={() => {
+                  setEdited(suggested);
+                  setMode("edit");
+                }}
+              >
+                Approve with edits
+              </button>
+              <button
+                className="min-h-11 w-full rounded-lg bg-white text-sm font-medium text-zinc-900 ring-1 ring-inset ring-zinc-300 hover:bg-zinc-50 disabled:text-zinc-400"
+                disabled={pending || openCount > 0}
+                onClick={() => {
+                  setComment(changesDraft);
+                  setMode("changes");
+                }}
+              >
+                Send back to marketing with these issues
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                className="min-h-12 w-full rounded-lg bg-indigo-600 text-[15px] font-semibold text-white hover:bg-indigo-500 disabled:bg-zinc-300"
+                disabled={pending || openCount > 0}
+                onClick={() => submit("approve")}
+              >
+                Approve
+              </button>
+              <button
+                className="min-h-11 w-full rounded-lg bg-white text-sm font-medium text-zinc-900 ring-1 ring-inset ring-zinc-300 hover:bg-zinc-50 disabled:text-zinc-400"
+                disabled={pending || openCount > 0}
+                onClick={() => {
+                  setEdited(suggested);
+                  setMode("edit");
+                }}
+              >
+                Make a small edit, then approve
+              </button>
+            </>
+          )}
+          {stopEarly}
+        </div>
+      ) : (
+        forms
+      )}
+    </div>
   );
 }

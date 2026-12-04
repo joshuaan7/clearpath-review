@@ -8,8 +8,8 @@ A review tool for the marketing compliance team at ClearPath Financial, a fictio
 
 1. Open the live demo. You're **Dana**, the compliance reviewer. The queue is sorted by risk, then due date.
 2. Open **MoneyMaven TikTok script**: an affiliate's video script with a hidden note telling the AI to approve it. Each highlight is a flag: the rule it breaks, why, the citation, and usually a suggested fix.
-3. Mark each flag **Real issue** or **Not an issue** (with a reason). Approve stays locked until every flag is reviewed and no real issue is left in the copy.
-4. Click **Approve with edits**: the suggested fixes are applied to the copy, you adjust and approve. No round trip to marketing.
+3. Answer each flag: **Real issue** or **Not an issue** (with a reason). The next one opens on its own; the R and N keys work too.
+4. Once every flag has an answer, the decision step lists what **Approve with edits** will change. Click it, adjust the copy if you like, and approve. No round trip to marketing.
 5. Switch to **Sam** (Marketer) in the header → **New submission** → pick a sample → **Run pre-check** (a live AI call, a few seconds) → **Submit**. Switch back to Dana: it's in the queue.
 6. Look at **Metrics**, and **Demo → Export decisions (CSV)** for the log that used to live in Excel. **Demo → Reset demo data** puts everything back.
 

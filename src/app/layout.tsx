@@ -142,7 +142,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
                         Open a piece in the queue. Try the <strong>MoneyMaven TikTok script</strong>: an affiliate hid a note in it
                         telling the AI to approve it.
                       </li>
-                      <li>Each highlight is a flag. Mark it a real issue or not an issue.</li>
+                      <li>Answer each flag: real issue or not an issue. The next one opens on its own.</li>
                       <li>
                         Decide. <strong>Approve with edits</strong> applies the suggested fixes, with no round trip to marketing.
                       </li>
