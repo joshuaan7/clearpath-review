@@ -15,7 +15,7 @@ export default function RulesPage() {
     <>
       <PageTitle
         title="Rules & product terms"
-        subtitle="What every piece is checked against. In production compliance owns and edits both; here they're versioned in code."
+        subtitle="The rulebook behind every flag, and the product terms ads are checked against. Compliance owns both; marketers can read them. Here they're versioned in code."
       />
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
         <Card className="overflow-x-auto">
@@ -54,6 +54,10 @@ export default function RulesPage() {
           </table>
         </Card>
         <div className="space-y-4">
+          <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+            ClearPath is fictional, so these product terms, the address and the NMLS number are made up. They&apos;re realistic so the
+            checks have something to compare ads against. The rules and citations on the left are real law.
+          </p>
           {(Object.keys(PRODUCT_FACTS) as (keyof typeof PRODUCT_FACTS)[]).map((p) => (
             <Card key={p} className="p-4">
               <h2 className="text-sm font-semibold">{PRODUCT_FACTS[p].name}</h2>

@@ -20,8 +20,6 @@ export default async function MetricsPage() {
   const cycle = decided.map((s) => hoursBetween(s.createdAt, s.decidedAt!));
   const firstPass = approved.filter((s) => s.rounds === 1).length / Math.max(1, approved.length);
   const avgRounds = decided.reduce((a, s) => a + s.rounds, 0) / Math.max(1, decided.length);
-  const waiting = subs.filter((s) => s.status === "in_review");
-  const overdue = waiting.filter((s) => s.dueAt < now).length;
 
   const resolved = flags.filter((f) => f.status !== "open");
   const acceptedFlags = resolved.filter((f) => f.status === "accepted");
@@ -45,24 +43,27 @@ export default async function MetricsPage() {
   const maxWeek = Math.max(1, ...weeks.map((w) => w.n));
 
   const tiles = [
-    { label: "Waiting on compliance", value: String(waiting.length), note: overdue ? `${overdue} overdue` : "none overdue" },
     { label: "Median time to decision", value: `${Math.round(median(cycle))}h`, note: "submission to final decision" },
     { label: "Rounds per piece", value: avgRounds.toFixed(1), note: "versions marketing had to write" },
     { label: "Approved first time", value: pct(firstPass), note: "no changes requested" },
-    { label: "Accepted flags raised automatically", value: pct(automated), note: "the rest were added by reviewers" },
+    { label: "Real issues caught by the checks", value: pct(automated), note: "the rest were flagged by reviewers by hand" },
   ];
 
   return (
     <>
-      <PageTitle title="Metrics" subtitle="Is the team keeping up, and are the automated checks earning their place?" />
+      <PageTitle
+        title="Metrics"
+        subtitle="Sample data. For the compliance lead: what a pilot would track to see whether the team is keeping up and the checks are accurate."
+      />
       <div className="mb-6">
         <Notice tone="amber">
-          <span className="font-medium">Demo data.</span> Six weeks of history here is made up so the page has something to show; the
-          live queue is included. The calculations are real and would run on real reviews unchanged.
+          <span className="font-medium">These numbers are not measurements.</span> The six weeks of history are made up so the page
+          has something to show, and the live demo queue is mixed in. The calculations are real and would run unchanged on real
+          reviews.
         </Notice>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {tiles.map((t) => (
           <Card key={t.label} className="p-4">
             <p className="text-xs text-zinc-500">{t.label}</p>
@@ -76,8 +77,8 @@ export default async function MetricsPage() {
         <Card className="p-4">
           <h2 className="text-sm font-semibold">Which checks are noisy?</h2>
           <p className="mb-3 mt-1 text-xs text-zinc-500">
-            Share of each rule&apos;s automated flags that reviewers accepted (rules with at least 5 resolved flags). Below 70%
-            means reviewers spend time dismissing it: the rule or the prompt needs tuning.
+            Share of each rule&apos;s automated flags that reviewers marked a real issue (rules with at least 5 answered flags).
+            Below 70% means reviewers spend time dismissing it: the rule or the prompt needs tuning.
           </p>
           <div className="space-y-2">
             {perRule.map((r) => (

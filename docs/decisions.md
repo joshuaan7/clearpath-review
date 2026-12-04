@@ -50,3 +50,15 @@ Each line: what I chose, what I chose against, and why. Made before writing code
 | Six weeks of made-up history on the metrics page, labeled as demo data | An empty page | The calculations are real; the label makes the data's status clear. |
 | Demo queue uses saved results from a real AI run; Reset demo and CSV export in the Demo menu | Calling the API on every page view | Browsing costs nothing and looks the same every time; the interviewer can't break it permanently. |
 | Plain, calm work-tool look | Polish or PromptArmor's branding | Time goes to the workflow; it's ClearPath's internal tool. |
+
+## After the first click-through
+
+Changed on 2026-12-04, after using the tool cold the way an interviewer would.
+
+| Decision | Instead of | Why |
+|---|---|---|
+| Review one flag at a time; answering opens the next; the decision comes after the last flag | Every flag expanded at once, with greyed-out decision buttons above them | A first-time reviewer didn't know where to start. One thing to do at a time is the whole point of the tool. |
+| Buttons say "Real issue" and "Not an issue" | "Accept" and "Dismiss" | "Accept" read like approving the ad. The data and audit trail still say accepted and dismissed. |
+| The decision shows two buttons (Approve with edits, Send back); Reject and Escalate sit under "More actions" | Five buttons side by side | Those two are the everyday choices. Reject and Escalate are rare and still work at any point. |
+| No override for approving past a real issue | An override button or an admin role | If a reviewer thinks a flag is fine, they change its answer to "Not an issue" with a reason, and that is recorded. A second sign-off belongs with real roles (roadmap). |
+| Queue opens on count tiles that filter the list, plus risk, product and source filters | A plain table, or a pie chart | The tiles answer "what's waiting and what's urgent" and take you to those pieces; a chart alone wouldn't. |
