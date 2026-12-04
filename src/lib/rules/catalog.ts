@@ -188,7 +188,7 @@ export const RULES: Record<RuleId, Rule> = {
     method: "ai",
     products: ALL,
     guidance:
-      "Judge the ad as a typical consumer reads it. Flag implied claims that aren't true or can't be backed up (typical results, savings, speed), important conditions hidden or contradicted, and \"no catch\" style framing that hides costs.",
+      "The catch-all: use it only when no more specific rule fits, and never for words already flagged under another rule. Judge the ad as a typical consumer reads it. Flag implied claims that aren't true or can't be backed up (typical results, savings, speed), important conditions hidden or contradicted, and \"no catch\" style framing that hides costs.",
   },
   FALSE_URGENCY: {
     id: "FALSE_URGENCY",
