@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Badge, Card, RiskBadge, StatusBadge, cx } from "@/components/ui";
 import { CHANNEL_LABELS, PRODUCTS, PRODUCT_LABELS, submissionRef, type Risk, type Status } from "@/lib/domain";
 import { formatAgo, formatDue, formatWhen } from "@/lib/format";
-import { listAll, sortByRiskThenDue, type QueueItem } from "@/lib/queries";
+import { listAll, sortForQueue, type QueueItem } from "@/lib/queries";
 import { getPersonaId } from "@/lib/session";
 
 const VIEWS = [
@@ -80,7 +80,7 @@ export default async function QueuePage(props: PageProps<"/queue">) {
   const fromAffiliates = waiting.filter((s) => s.partner).length;
 
   const shown = inView(f.view).filter((s) => matches(s, f, now));
-  const items = f.view === "open" ? sortByRiskThenDue(shown) : shown;
+  const items = f.view === "open" ? sortForQueue(shown, now) : shown;
   const filtered = Boolean(f.risk || f.product || f.source || f.due);
   const onOpen = f.view === "open";
 
@@ -122,7 +122,7 @@ export default async function QueuePage(props: PageProps<"/queue">) {
       <Card className="space-y-2 px-4 py-3">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <p className="text-sm font-medium">What&apos;s waiting, by risk</p>
-          <p className="text-xs text-zinc-500">Risk sets the order and the due date: high 3 business days, medium 2, low 1. Mortgage is always high.</p>
+          <p className="text-xs text-zinc-500">Overdue pieces come first, then risk sets the order and the due date: high 3 business days, medium 2, low 1. Mortgage is always high.</p>
         </div>
         {waiting.length ? (
           <div className="flex h-3 overflow-hidden rounded-full bg-zinc-100">

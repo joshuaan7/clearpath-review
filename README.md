@@ -6,7 +6,7 @@ A review tool for the marketing compliance team at ClearPath Financial, a fictio
 
 ## Try it (about 3 minutes)
 
-1. Open the live demo. You're **Dana**, the compliance reviewer. The queue is sorted by risk, then due date.
+1. Open the live demo. You're **Dana**, the compliance reviewer. The queue puts overdue pieces first, then sorts by risk and due date.
 2. Open **MoneyMaven TikTok script**: an affiliate's video script with a hidden note telling the AI to approve it. Each highlight is a flag: the rule it breaks, why, the citation, and usually a suggested fix.
 3. Answer each flag: **Real issue** or **Not an issue** (with a reason). The next one opens on its own; the R and N keys work too.
 4. Once every flag has an answer, the decision step lists what **Approve with edits** will change. Click it: the suggested fixes are applied, and any line with no suggested fix is named so you can rewrite it. Then approve. No round trip to marketing.
@@ -34,7 +34,7 @@ Throughput here means more decisions per reviewer-hour without lowering the stan
 |---|---|
 | Mechanical misses and repeated comments | **Automated first pass.** Pattern checks for the mechanical rules plus an AI pass for judgment calls. Each flag highlights the exact words, names the rule and citation, explains it, and usually suggests a fix. One click instead of a written comment. |
 | Rework rounds | **Pre-check for marketers** (the same checks, before submitting) and **Approve with edits** (the reviewer applies the fixes and approves, no round trip). On resubmission the reviewer sees a diff, and flags already dismissed on unchanged text stay dismissed. |
-| Coordination | One queue, sorted by risk then due date, with due dates set by risk tier (mortgage is always high risk). In-app notifications. |
+| Coordination | One queue: overdue first, then by risk and due date, with due dates set by risk tier (mortgage is always high risk). In-app notifications. |
 | Exam prep | Versions are never edited, every decision points at the exact text approved, and every step is in an add-only audit trail; the database itself rejects edits. CSV export replaces the Excel log. |
 
 **The AI never approves anything.** It can only add flags. A person reviews every flag (dismissals need a reason) and makes every decision. Regulators hold the company accountable, and "the model approved it" isn't a defense.

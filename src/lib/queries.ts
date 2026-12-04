@@ -37,8 +37,13 @@ export async function listAll(): Promise<QueueItem[]> {
   return withFlagCounts(subs);
 }
 
-export function sortByRiskThenDue(items: QueueItem[]): QueueItem[] {
-  return [...items].sort((a, b) => RISK_ORDER[a.risk] - RISK_ORDER[b.risk] || a.dueAt.getTime() - b.dueAt.getTime());
+// Overdue work first (a missed deadline outranks a riskier piece that still has
+// days left), then risk, then due date.
+export function sortForQueue(items: QueueItem[], now: number): QueueItem[] {
+  const late = (s: QueueItem) => (s.dueAt.getTime() < now ? 0 : 1);
+  return [...items].sort(
+    (a, b) => late(a) - late(b) || RISK_ORDER[a.risk] - RISK_ORDER[b.risk] || a.dueAt.getTime() - b.dueAt.getTime(),
+  );
 }
 
 export async function listMine(): Promise<QueueItem[]> {
