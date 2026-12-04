@@ -134,8 +134,15 @@ export function applyFixes(body: string, fixes: FixInput[]): string {
     const i = FIX_PRIORITY.indexOf(r);
     return i === -1 ? FIX_PRIORITY.length : i;
   };
-  const replaces = fixes
-    .filter((f) => f.fix.kind === "replace" && f.start !== null && f.end !== null)
+  const candidates = fixes.filter((f) => f.fix.kind === "replace" && f.start !== null && f.end !== null);
+  // A fix whose words sit inside another fix's words is dropped: the outer fix rewrites
+  // the whole phrase ("Zero interest until 2028" vs "until 2028"). Applying the inner
+  // one first used to block the outer one and leave half the problem.
+  const replaces = candidates
+    .filter(
+      (f) =>
+        !candidates.some((g) => g !== f && g.start! <= f.start! && g.end! >= f.end! && g.end! - g.start! > f.end! - f.start!),
+    )
     .sort((a, b) => (b.start! - a.start!) || priority(a.ruleId) - priority(b.ruleId));
   let out = body;
   let floor = Number.POSITIVE_INFINITY;
