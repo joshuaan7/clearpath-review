@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Badge, Card, RiskBadge, StatusBadge, buttonClass, cx } from "@/components/ui";
 import { CHANNEL_LABELS, PRODUCT_LABELS, submissionRef, type Status } from "@/lib/domain";
 import { formatAgo, formatDue } from "@/lib/format";
-import { listMine } from "@/lib/queries";
+import { listMine, type QueueItem } from "@/lib/queries";
 
 const NEXT_STEP: Record<Status, string> = {
   in_review: "With compliance",
@@ -22,15 +22,30 @@ const TABS = [
 
 const ORDER: Record<Status, number> = { changes_requested: 0, in_review: 1, with_legal: 1, approved: 2, rejected: 3 };
 
+// listMine returns newest first, and sort is stable, so each order falls back to recency.
+const SORTS = [
+  { id: "needs", label: "Needs you first", cmp: (a: QueueItem, b: QueueItem) => ORDER[a.status] - ORDER[b.status] },
+  { id: "updated", label: "Recently updated", cmp: () => 0 },
+  { id: "name", label: "A to Z", cmp: (a: QueueItem, b: QueueItem) => a.title.localeCompare(b.title) },
+] as const;
+
+function href(tab: string | undefined, sort: string): string {
+  const q = new URLSearchParams();
+  if (tab) q.set("tab", tab);
+  if (sort !== "needs") q.set("sort", sort);
+  const s = q.toString();
+  return s ? `/submissions?${s}` : "/submissions";
+}
+
 export default async function SubmissionsPage(props: PageProps<"/submissions">) {
   const sp = await props.searchParams;
   const tabParam = Array.isArray(sp.tab) ? sp.tab[0] : sp.tab;
   const tab = TABS.find((x) => x.id === tabParam);
+  const sortParam = Array.isArray(sp.sort) ? sp.sort[0] : sp.sort;
+  const sort = SORTS.find((x) => x.id === sortParam) ?? SORTS[0];
   const all = await listMine();
   const count = (statuses: readonly Status[]) => all.filter((s) => statuses.includes(s.status)).length;
-  const items = (tab ? all.filter((s) => (tab.statuses as readonly Status[]).includes(s.status)) : all).sort(
-    (a, b) => ORDER[a.status] - ORDER[b.status],
-  );
+  const items = (tab ? all.filter((s) => (tab.statuses as readonly Status[]).includes(s.status)) : all).sort(sort.cmp);
 
   return (
     <div className="space-y-5">
@@ -51,7 +66,7 @@ export default async function SubmissionsPage(props: PageProps<"/submissions">) 
           return (
             <Link
               key={t.id}
-              href={active ? "/submissions" : `/submissions?tab=${t.id}`} scroll={false}
+              href={href(active ? undefined : t.id, sort.id)} scroll={false}
               className={cx(
                 "rounded-lg border bg-white px-4 py-3 transition-colors hover:border-zinc-300",
                 active ? "border-indigo-400 ring-1 ring-indigo-200" : "border-zinc-200",
@@ -66,13 +81,29 @@ export default async function SubmissionsPage(props: PageProps<"/submissions">) 
 
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <span className="text-zinc-600">
-          {tab ? `${tab.label}: ${items.length}` : `All ${items.length}, the ones that need you first`}
+          {tab ? `${tab.label}: ${items.length}` : `All ${items.length}`}
         </span>
         {tab ? (
-          <Link href="/submissions" scroll={false} className="text-xs font-medium text-indigo-700 hover:underline">
+          <Link href={href(undefined, sort.id)} scroll={false} className="text-xs font-medium text-indigo-700 hover:underline">
             Show all
           </Link>
         ) : null}
+        <div className="ml-auto flex flex-wrap items-center gap-1">
+          <span className="mr-1 text-xs text-zinc-500">Sort</span>
+          {SORTS.map((o) => (
+            <Link
+              key={o.id}
+              href={href(tab?.id, o.id)}
+              scroll={false}
+              className={cx(
+                "rounded-full px-2.5 py-1 text-xs ring-1 ring-inset",
+                o.id === sort.id ? "bg-indigo-600 text-white ring-indigo-600" : "bg-white text-zinc-700 ring-zinc-300 hover:bg-zinc-50",
+              )}
+            >
+              {o.label}
+            </Link>
+          ))}
+        </div>
       </div>
 
       <div className="min-h-[28rem] space-y-2">
