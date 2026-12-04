@@ -4,27 +4,30 @@ import { and, asc, eq } from "drizzle-orm";
 import { refresh } from "next/cache";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { aiNote, analyze } from "@/lib/analyze";
+import { AI_SKIPPED, aiNote, analyze } from "@/lib/analyze";
 import { db, t } from "@/lib/db";
+import type { FindingRow } from "@/lib/db/schema";
 import {
   CHANNELS,
   DISMISS_REASONS,
   PARTNERS,
   PERSONAS,
   PRODUCTS,
+  homePath,
   type Channel,
   type PersonaId,
   type Product,
 } from "@/lib/domain";
-import { computeRisk, dueDate, locateQuote, normalizeQuote, type DraftFinding } from "@/lib/findings";
+import { computeRisk, draft, dueDate, locateQuote, normalizeQuote, type DraftFinding } from "@/lib/findings";
 import { RULES, RULE_IDS, type RuleId } from "@/lib/rules/catalog";
 import { runFixedChecks } from "@/lib/rules/fixed";
 import { resetDemo } from "@/lib/seed";
 import { getPersonaId } from "@/lib/session";
-import { logEvent, priorFindings, saveVersion } from "@/lib/workflow";
+import { eventInsert, priorFindings, saveVersion, type EventInput } from "@/lib/workflow";
 
 // Every action checks the persona cookie. In production this is where a real
-// session and role check would go.
+// session and role check would go. Inputs are validated here even when the UI
+// can't send a bad value: server actions are reachable by direct POST.
 
 export type ActionResult = { error?: string };
 
@@ -38,12 +41,17 @@ async function requirePersona(p: PersonaId) {
   }
 }
 
+function normalizeCopy(text: string): string {
+  return text.replace(/\r\n/g, "\n").trim();
+}
+
 // --- Demo controls -------------------------------------------------------------
 
 export async function setPersona(persona: PersonaId) {
+  if (persona !== "dana" && persona !== "sam") return;
   const store = await cookies();
   store.set("persona", persona, { path: "/", sameSite: "lax", maxAge: 60 * 60 * 24 * 30 });
-  redirect(persona === "dana" ? "/queue" : "/submissions");
+  redirect(homePath(persona));
 }
 
 export async function dismissIntro() {
@@ -56,7 +64,7 @@ export async function resetDemoAction() {
   await resetDemo();
   const store = await cookies();
   store.delete("intro");
-  redirect((await getPersonaId()) === "dana" ? "/queue" : "/submissions");
+  redirect(homePath(await getPersonaId()));
 }
 
 // --- Marketing -------------------------------------------------------------------
@@ -70,7 +78,7 @@ function parseCopy(input: CopyInput) {
   if (!PRODUCTS.includes(product)) throw new Error("Pick a product.");
   if (!CHANNELS.includes(channel)) throw new Error("Pick a channel.");
   if (partner && !(PARTNERS as readonly string[]).includes(partner)) throw new Error("Unknown partner.");
-  const body = input.body.replace(/\r\n/g, "\n").trim();
+  const body = normalizeCopy(input.body);
   if (body.length < 10) throw new Error("Paste the copy to review.");
   if (body.length > MAX_COPY) throw new Error(`Copy is limited to ${MAX_COPY.toLocaleString()} characters in this demo.`);
   return { product, channel, partner, body };
@@ -115,8 +123,14 @@ export async function submitPiece(input: CopyInput & { note: string }): Promise<
       .returning({ id: t.submissions.id });
     id = sub.id;
     const note = input.note.trim() || null;
-    await logEvent({ submissionId: id, versionNumber: 1, actor: SAM, type: "submitted", message: "Submitted version 1.", data: note ? { note } : null, at: now });
-    await saveVersion({ submissionId: id, number: 1, body: copy.body, author: SAM, note, analysis, at: now });
+    try {
+      await saveVersion({ submissionId: id, number: 1, body: copy.body, author: SAM, note, analysis, at: now });
+      await eventInsert({ submissionId: id, versionNumber: 1, actor: SAM, type: "submitted", message: "Submitted version 1.", data: note ? { note } : null, at: now });
+    } catch (e) {
+      // Don't leave a submission with no copy behind (cascades to anything written).
+      await db().delete(t.submissions).where(eq(t.submissions.id, id));
+      throw e;
+    }
   } catch (e) {
     return { error: e instanceof Error ? e.message : "Submit failed." };
   }
@@ -137,10 +151,24 @@ export async function resubmit(submissionId: number, input: { body: string; note
       .limit(1);
     if (current.body === copy.body) return { error: "The copy hasn't changed." };
     const analysis = await analyze(copy);
+
+    // A reviewer's own flags aren't raised by the checks, so carry them forward
+    // while their words are still in the copy. carryOver marks them "still present".
+    const reviewerFlags = await db()
+      .select()
+      .from(t.findings)
+      .where(and(eq(t.findings.versionId, current.id), eq(t.findings.source, "reviewer"), eq(t.findings.status, "accepted")));
+    for (const f of reviewerFlags) {
+      const span = f.quote ? locateQuote(copy.body, f.quote) : null;
+      if (!span) continue;
+      analysis.findings.push(
+        draft(f.ruleId, "reviewer", copy.body, span, f.explanation, f.fixKind && f.fixText !== null ? { kind: f.fixKind, text: f.fixText } : null),
+      );
+    }
+
     const number = sub.currentVersion + 1;
     const now = new Date();
     const note = input.note.trim() || null;
-    await logEvent({ submissionId, versionNumber: number, actor: SAM, type: "resubmitted", message: `Resubmitted as version ${number}.`, data: note ? { note } : null, at: now });
     const saved = await saveVersion({
       submissionId,
       number,
@@ -152,10 +180,13 @@ export async function resubmit(submissionId: number, input: { body: string; note
       at: now,
     });
     const risk = computeRisk(sub.product, sub.channel, sub.partner, saved.findings);
-    await db()
-      .update(t.submissions)
-      .set({ status: "in_review", risk, rounds: sub.rounds + 1, currentVersion: number, dueAt: dueDate(now, risk), updatedAt: now })
-      .where(eq(t.submissions.id, submissionId));
+    await db().batch([
+      eventInsert({ submissionId, versionNumber: number, actor: SAM, type: "resubmitted", message: `Resubmitted as version ${number}.`, data: note ? { note } : null, at: now }),
+      db()
+        .update(t.submissions)
+        .set({ status: "in_review", risk, rounds: sub.rounds + 1, currentVersion: number, dueAt: dueDate(now, risk), updatedAt: now })
+        .where(eq(t.submissions.id, submissionId)),
+    ]);
   } catch (e) {
     return { error: e instanceof Error ? e.message : "Resubmit failed." };
   }
@@ -177,52 +208,73 @@ async function loadForReview(submissionId: number) {
   return { sub, version, flags };
 }
 
+// Records an audit event together with the submission change it describes: both
+// land, or neither does.
+async function record(event: EventInput, submissionId: number, values: Partial<typeof t.submissions.$inferInsert>) {
+  const at = event.at ?? new Date();
+  await db().batch([
+    eventInsert({ ...event, at }),
+    db().update(t.submissions).set({ ...values, updatedAt: at }).where(eq(t.submissions.id, submissionId)),
+  ]);
+}
+
+const FLAG_ACTIONS = {
+  accept: {
+    type: "finding_accepted",
+    update: (now: Date) => ({ status: "accepted" as const, dismissReason: null, dismissNote: null, resolvedBy: DANA.name, resolvedAt: now }),
+    message: (title: string) => `Accepted flag: ${title}.`,
+  },
+  dismiss: {
+    type: "finding_dismissed",
+    update: (now: Date, reason?: string, note?: string) => ({
+      status: "dismissed" as const,
+      dismissReason: reason ?? null,
+      dismissNote: note || null,
+      resolvedBy: DANA.name,
+      resolvedAt: now,
+    }),
+    message: (title: string, reason?: string, note?: string) => `Dismissed flag: ${title} (${reason}${note ? `: ${note}` : ""}).`,
+  },
+  reopen: {
+    type: "finding_reopened",
+    update: () => ({ status: "open" as const, dismissReason: null, dismissNote: null, resolvedBy: null, resolvedAt: null }),
+    message: (title: string) => `Reopened flag: ${title}.`,
+  },
+} as const;
+
 export async function resolveFinding(
   findingId: number,
-  action: "accept" | "dismiss" | "reopen",
+  action: keyof typeof FLAG_ACTIONS,
   reason?: string,
   note?: string,
 ): Promise<ActionResult> {
   try {
     await requirePersona("dana");
+    const handler = Object.hasOwn(FLAG_ACTIONS, action) ? FLAG_ACTIONS[action] : null;
+    if (!handler) return { error: "Unknown action." };
     const [f] = await db().select().from(t.findings).where(eq(t.findings.id, findingId)).limit(1);
     if (!f) return { error: "Flag not found." };
     const { sub, version } = await loadForReview(f.submissionId);
     if (f.versionId !== version.id) return { error: "Only flags on the latest version can be changed." };
     if (sub.status !== "in_review" && sub.status !== "with_legal") return { error: "This piece is no longer in review." };
+    const trimmedNote = note?.trim() || undefined;
     if (action === "dismiss" && !(DISMISS_REASONS as readonly string[]).includes(reason ?? "")) return { error: "Pick a reason." };
-    if (action === "dismiss" && reason === "Other" && !note?.trim()) return { error: "Add a short note for \"Other\"." };
+    if (action === "dismiss" && reason === "Other" && !trimmedNote) return { error: "Add a short note for \"Other\"." };
 
     const now = new Date();
-    await db()
-      .update(t.findings)
-      .set(
-        action === "reopen"
-          ? { status: "open", dismissReason: null, dismissNote: null, resolvedBy: null, resolvedAt: null }
-          : {
-              status: action === "accept" ? "accepted" : "dismissed",
-              dismissReason: action === "dismiss" ? reason : null,
-              dismissNote: action === "dismiss" ? note?.trim() || null : null,
-              resolvedBy: DANA.name,
-              resolvedAt: now,
-            },
-      )
-      .where(eq(t.findings.id, findingId));
     const title = RULES[f.ruleId].title;
-    await logEvent({
-      submissionId: f.submissionId,
-      versionNumber: version.number,
-      actor: DANA,
-      type: action === "accept" ? "finding_accepted" : action === "dismiss" ? "finding_dismissed" : "finding_reopened",
-      message:
-        action === "accept"
-          ? `Accepted flag: ${title}.`
-          : action === "dismiss"
-            ? `Dismissed flag: ${title} (${reason}${note?.trim() ? `: ${note.trim()}` : ""}).`
-            : `Reopened flag: ${title}.`,
-      at: now,
-    });
-    await db().update(t.submissions).set({ updatedAt: now }).where(eq(t.submissions.id, f.submissionId));
+    await db().batch([
+      db().update(t.findings).set(handler.update(now, reason, trimmedNote)).where(eq(t.findings.id, findingId)),
+      eventInsert({
+        submissionId: f.submissionId,
+        versionNumber: version.number,
+        actor: DANA,
+        type: handler.type,
+        message: handler.message(title, reason, trimmedNote),
+        at: now,
+      }),
+      db().update(t.submissions).set({ updatedAt: now }).where(eq(t.submissions.id, f.submissionId)),
+    ]);
   } catch (e) {
     return { error: e instanceof Error ? e.message : "Could not update the flag." };
   }
@@ -232,7 +284,7 @@ export async function resolveFinding(
 
 export async function addReviewerFlag(
   submissionId: number,
-  input: { quote: string; ruleId: string; explanation: string; fixText: string },
+  input: { quote: string; start?: number; end?: number; ruleId: string; explanation: string; fixText: string },
 ): Promise<ActionResult> {
   try {
     await requirePersona("dana");
@@ -242,30 +294,37 @@ export async function addReviewerFlag(
     if (!RULE_IDS.includes(ruleId)) return { error: "Pick a rule." };
     const explanation = input.explanation.trim();
     if (!explanation) return { error: "Say what's wrong." };
-    const span = locateQuote(version.body, input.quote);
+    // Use the exact place Dana selected when it checks out; otherwise find the words.
+    const exact =
+      typeof input.start === "number" && typeof input.end === "number" && version.body.slice(input.start, input.end) === input.quote
+        ? { start: input.start, end: input.end }
+        : null;
+    const span = exact ?? locateQuote(version.body, input.quote);
     if (!span) return { error: "That text isn't in the current version." };
     const now = new Date();
-    await db()
-      .insert(t.findings)
-      .values({
-        submissionId,
-        versionId: version.id,
-        ruleId,
-        source: "reviewer",
-        severity: RULES[ruleId].severity,
-        quote: version.body.slice(span.start, span.end),
-        spanStart: span.start,
-        spanEnd: span.end,
-        explanation,
-        fixKind: input.fixText.trim() ? "replace" : null,
-        fixText: input.fixText.trim() || null,
-        status: "accepted", // a reviewer's own flag is accepted by definition
-        resolvedBy: DANA.name,
-        resolvedAt: now,
-        createdAt: now,
-      });
-    await logEvent({ submissionId, versionNumber: version.number, actor: DANA, type: "finding_added", message: `Added a flag: ${RULES[ruleId].title}.`, at: now });
-    await db().update(t.submissions).set({ updatedAt: now }).where(eq(t.submissions.id, submissionId));
+    await db().batch([
+      db()
+        .insert(t.findings)
+        .values({
+          submissionId,
+          versionId: version.id,
+          ruleId,
+          source: "reviewer",
+          severity: RULES[ruleId].severity,
+          quote: version.body.slice(span.start, span.end),
+          spanStart: span.start,
+          spanEnd: span.end,
+          explanation,
+          fixKind: input.fixText.trim() ? "replace" : null,
+          fixText: input.fixText.trim() || null,
+          status: "accepted", // a reviewer's own flag is accepted by definition
+          resolvedBy: DANA.name,
+          resolvedAt: now,
+          createdAt: now,
+        }),
+      eventInsert({ submissionId, versionNumber: version.number, actor: DANA, type: "finding_added", message: `Added a flag: ${RULES[ruleId].title}.`, at: now }),
+      db().update(t.submissions).set({ updatedAt: now }).where(eq(t.submissions.id, submissionId)),
+    ]);
   } catch (e) {
     return { error: e instanceof Error ? e.message : "Could not add the flag." };
   }
@@ -273,7 +332,24 @@ export async function addReviewerFlag(
   return {};
 }
 
-export type DecisionKind = "approve" | "approve_with_edits" | "request_changes" | "reject" | "escalate" | "legal_response";
+const DECISIONS = ["approve", "approve_with_edits", "request_changes", "reject", "escalate", "legal_response"] as const;
+export type DecisionKind = (typeof DECISIONS)[number];
+
+function unresolved(open: number): string {
+  return `Resolve the ${open} open flag${open === 1 ? "" : "s"} first.`;
+}
+
+// Accepted flags whose words are still in the edited copy and weren't replaced by
+// their suggested fix. Accepting a flag means it's a real problem.
+function stillPresent(flags: FindingRow[], body: string): FindingRow[] {
+  const text = normalizeQuote(body);
+  return flags.filter((f) => {
+    if (f.status !== "accepted" || !f.quote) return false;
+    if (!text.includes(normalizeQuote(f.quote))) return false;
+    // e.g. "5.99%" fixed to "5.99% APR": the original words remain, inside the fix.
+    return !(f.fixText && text.includes(normalizeQuote(f.fixText)));
+  });
+}
 
 export async function decide(
   submissionId: number,
@@ -282,76 +358,85 @@ export async function decide(
 ): Promise<ActionResult> {
   try {
     await requirePersona("dana");
+    if (!DECISIONS.includes(kind)) return { error: "Unknown decision." };
     const { sub, version, flags } = await loadForReview(submissionId);
     const comment = input.comment?.trim() ?? "";
     const open = flags.filter((f) => f.status === "open").length;
-    const now = new Date();
-    const finish = (values: Partial<typeof t.submissions.$inferInsert>) =>
-      db().update(t.submissions).set({ ...values, updatedAt: now }).where(eq(t.submissions.id, submissionId));
+    const base = { submissionId, versionNumber: version.number, actor: DANA, at: new Date() };
 
     if (kind === "legal_response") {
       if (sub.status !== "with_legal") return { error: "This piece isn't with legal." };
       if (!comment) return { error: "Record legal's answer." };
-      await logEvent({ submissionId, versionNumber: version.number, actor: { name: `Legal (recorded by ${DANA.name})`, team: "legal" }, type: "legal_response", message: "Legal answered.", data: { comment }, at: now });
-      await finish({ status: "in_review" });
-    } else {
-      if (sub.status !== "in_review") return { error: "This piece isn't waiting on compliance." };
-      if (kind === "approve") {
-        if (open) return { error: `Resolve the ${open} open flag${open === 1 ? "" : "s"} first.` };
-        // Accepting a flag means it's a real problem, so the copy can't go out as is.
-        if (flags.some((f) => f.status === "accepted")) {
-          return { error: "You accepted flags on this version. Fix them with Approve with edits, or send it back." };
-        }
-        await logEvent({ submissionId, versionNumber: version.number, actor: DANA, type: "approved", message: `Approved version ${version.number}.`, data: comment ? { comment } : null, at: now });
-        await finish({ status: "approved", decision: "approved", decidedAt: now });
-      } else if (kind === "approve_with_edits") {
-        if (open) return { error: `Resolve the ${open} open flag${open === 1 ? "" : "s"} first.` };
-        const body = (input.editedBody ?? "").replace(/\r\n/g, "\n").trim();
-        if (!body || body === version.body) return { error: "Make an edit first, or use Approve." };
-        if (body.length > MAX_COPY) return { error: "Copy is too long." };
-        // An accepted flag with no suggested fix must be edited out by hand.
-        const leftovers = flags.filter(
-          (f) => f.status === "accepted" && !f.fixKind && f.quote && normalizeQuote(body).includes(normalizeQuote(f.quote)),
-        );
-        if (leftovers.length) {
-          return {
-            error: `Accepted flags are still in the copy: ${leftovers.map((f) => `${RULES[f.ruleId].title} ("${f.quote}")`).join("; ")}. Edit them out, or use Request changes.`,
-          };
-        }
-        // The edited copy goes through the pattern checks before it can be approved.
-        // Flags Dana already dismissed on the same words don't block her.
-        const recheck = runFixedChecks({ body, product: sub.product, channel: sub.channel, partner: sub.partner }).filter(
-          (f) => !flags.some((d) => d.status === "dismissed" && d.ruleId === f.ruleId && normalizeQuote(d.quote) === normalizeQuote(f.quote)),
-        );
-        if (recheck.length) {
-          return { error: `The edited copy still has problems: ${[...new Set(recheck.map((f) => RULES[f.ruleId].title))].join("; ")}.` };
-        }
-        const number = version.number + 1;
-        await saveVersion({
-          submissionId,
-          number,
-          body,
-          author: DANA,
-          note: "Edited by compliance.",
-          analysis: { findings: [], ai: { status: "unavailable", dropped: 0, error: "skipped", model: "", promptVersion: "" } },
-          at: now,
-        });
-        await logEvent({ submissionId, versionNumber: number, actor: DANA, type: "approved_with_edits", message: `Edited the copy (version ${number}) and approved it.`, data: comment ? { comment } : null, at: new Date(now.getTime() + 2000) });
-        await finish({ status: "approved", decision: "approved_with_edits", decidedAt: now, currentVersion: number });
-      } else if (kind === "request_changes") {
-        if (open) return { error: `Resolve the ${open} open flag${open === 1 ? "" : "s"} first, so marketing knows exactly what to fix.` };
-        if (!comment && !flags.some((f) => f.status === "accepted")) return { error: "Add a comment or accept at least one flag." };
-        await logEvent({ submissionId, versionNumber: version.number, actor: DANA, type: "changes_requested", message: `Requested changes on version ${version.number}.`, data: comment ? { comment } : null, at: now });
-        await finish({ status: "changes_requested" });
-      } else if (kind === "reject") {
-        if (!comment) return { error: "Say why it's rejected." };
-        await logEvent({ submissionId, versionNumber: version.number, actor: DANA, type: "rejected", message: `Rejected version ${version.number}.`, data: { comment }, at: now });
-        await finish({ status: "rejected", decision: "rejected", decidedAt: now });
-      } else if (kind === "escalate") {
-        if (!comment) return { error: "Write the question for legal." };
-        await logEvent({ submissionId, versionNumber: version.number, actor: DANA, type: "escalated", message: "Escalated to legal.", data: { question: comment }, at: now });
-        await finish({ status: "with_legal" });
+      await record(
+        { ...base, actor: { name: `Legal (recorded by ${DANA.name})`, team: "legal" }, type: "legal_response", message: "Legal answered.", data: { comment } },
+        submissionId,
+        { status: "in_review" },
+      );
+    } else if (sub.status !== "in_review") {
+      return { error: "This piece isn't waiting on compliance." };
+    } else if (kind === "approve") {
+      if (open) return { error: unresolved(open) };
+      if (flags.some((f) => f.status === "accepted")) {
+        return { error: "You accepted flags on this version. Fix them with Approve with edits, or send it back." };
       }
+      await record(
+        { ...base, type: "approved", message: `Approved version ${version.number}.`, data: comment ? { comment } : null },
+        submissionId,
+        { status: "approved", decision: "approved", decidedAt: base.at },
+      );
+    } else if (kind === "approve_with_edits") {
+      if (open) return { error: unresolved(open) };
+      const body = normalizeCopy(input.editedBody ?? "");
+      if (!body || body === version.body) return { error: "Make an edit first, or use Approve." };
+      if (body.length > MAX_COPY) return { error: "Copy is too long." };
+      const leftovers = stillPresent(flags, body);
+      if (leftovers.length) {
+        return {
+          error: `Accepted flags are still in the copy: ${leftovers.map((f) => `${RULES[f.ruleId].title} ("${f.quote}")`).join("; ")}. Edit them out, or use Request changes.`,
+        };
+      }
+      // The edited copy also goes through the pattern checks. Flags Dana already
+      // dismissed on the same words don't block her.
+      const recheck = runFixedChecks({ body, product: sub.product, channel: sub.channel, partner: sub.partner }).filter(
+        (f) => !flags.some((d) => d.status === "dismissed" && d.ruleId === f.ruleId && normalizeQuote(d.quote) === normalizeQuote(f.quote)),
+      );
+      if (recheck.length) {
+        return { error: `The edited copy still has problems: ${[...new Set(recheck.map((f) => RULES[f.ruleId].title))].join("; ")}.` };
+      }
+      const number = version.number + 1;
+      await saveVersion({ submissionId, number, body, author: DANA, note: "Edited by compliance.", analysis: { findings: [], ai: AI_SKIPPED }, at: base.at });
+      await record(
+        {
+          ...base,
+          versionNumber: number,
+          type: "approved_with_edits",
+          message: `Edited the copy (version ${number}) and approved it.`,
+          data: comment ? { comment } : null,
+          at: new Date(base.at.getTime() + 2000),
+        },
+        submissionId,
+        { status: "approved", decision: "approved_with_edits", decidedAt: base.at, currentVersion: number },
+      );
+    } else if (kind === "request_changes") {
+      if (open) return { error: `${unresolved(open)} That way marketing knows exactly what to fix.` };
+      if (!comment && !flags.some((f) => f.status === "accepted")) return { error: "Add a comment or accept at least one flag." };
+      await record(
+        { ...base, type: "changes_requested", message: `Requested changes on version ${version.number}.`, data: comment ? { comment } : null },
+        submissionId,
+        { status: "changes_requested" },
+      );
+    } else if (kind === "reject") {
+      if (!comment) return { error: "Say why it's rejected." };
+      await record({ ...base, type: "rejected", message: `Rejected version ${version.number}.`, data: { comment } }, submissionId, {
+        status: "rejected",
+        decision: "rejected",
+        decidedAt: base.at,
+      });
+    } else if (kind === "escalate") {
+      if (!comment) return { error: "Write the question for legal." };
+      await record({ ...base, type: "escalated", message: "Escalated to legal.", data: { question: comment } }, submissionId, {
+        status: "with_legal",
+      });
     }
   } catch (e) {
     return { error: e instanceof Error ? e.message : "Could not save the decision." };

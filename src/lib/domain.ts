@@ -50,6 +50,25 @@ export const STATUS_LABELS: Record<Status, string> = {
   rejected: "Rejected",
 };
 
+// Audit trail entries.
+export type EventType =
+  | "submitted"
+  | "resubmitted"
+  | "analyzed"
+  | "finding_accepted"
+  | "finding_dismissed"
+  | "finding_reopened"
+  | "finding_added"
+  | "changes_requested"
+  | "approved"
+  | "approved_with_edits"
+  | "rejected"
+  | "escalated"
+  | "legal_response";
+
+// The events a reviewer's outcome is recorded as (export, notifications, banners).
+export const OUTCOME_EVENTS: EventType[] = ["changes_requested", "approved", "approved_with_edits", "rejected", "escalated", "legal_response"];
+
 export const DISMISS_REASONS = [
   "Not applicable",
   "Disclosure appears elsewhere",
@@ -70,6 +89,10 @@ export const PERSONAS: Record<PersonaId, { name: string; team: Team; title: stri
   dana: { name: "Dana Whitfield", team: "compliance", title: "Marketing Compliance Analyst" },
   sam: { name: "Sam Ortiz", team: "marketing", title: "Growth Marketing Manager" },
 };
+
+export function homePath(persona: PersonaId): string {
+  return persona === "dana" ? "/queue" : "/submissions";
+}
 
 // Affiliates are not users. Sam's team brings in their content and tags the partner.
 export const PARTNERS = ["MoneyMaven (TikTok creator)", "RateRadar (comparison site)", "The Frugal Desk (blog)"] as const;

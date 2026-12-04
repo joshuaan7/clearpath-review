@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, inArray, ne } from "drizzle-orm";
 import { db, t } from "@/lib/db";
 import type { FindingRow, SubmissionRow } from "@/lib/db/schema";
-import type { PersonaId, Risk, Status } from "@/lib/domain";
+import { OUTCOME_EVENTS, type PersonaId, type Risk, type Status } from "@/lib/domain";
 
 const RISK_ORDER: Record<Risk, number> = { high: 0, medium: 1, low: 2 };
 
@@ -100,7 +100,7 @@ export async function notificationsFor(persona: PersonaId): Promise<Notification
         ? and(eq(t.submissions.demoHistory, false), inArray(t.events.type, ["submitted", "resubmitted"]))
         : and(
             eq(t.submissions.submitterPersona, "sam"),
-            inArray(t.events.type, ["changes_requested", "approved", "approved_with_edits", "rejected", "escalated", "legal_response"]),
+            inArray(t.events.type, OUTCOME_EVENTS),
             ne(t.events.actorTeam, "marketing"),
           ),
     )

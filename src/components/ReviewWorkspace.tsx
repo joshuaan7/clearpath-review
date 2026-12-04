@@ -94,7 +94,12 @@ export function ReviewWorkspace(props: Props) {
               ruleOptions={props.ruleOptions}
               pending={pending}
               onCancel={() => setSelection(null)}
-              onSubmit={(v) => run(() => addReviewerFlag(submissionId, { quote: selection.text, ...v }), () => setSelection(null))}
+              onSubmit={(v) =>
+                run(
+                  () => addReviewerFlag(submissionId, { quote: selection.text, start: selection.start, end: selection.end, ...v }),
+                  () => setSelection(null),
+                )
+              }
             />
           ) : (
             <p className="text-xs text-zinc-500">Tip: select any words in the copy to add a flag the checks missed.</p>

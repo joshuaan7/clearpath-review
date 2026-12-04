@@ -104,10 +104,12 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
                       <span className="block text-xs text-zinc-500">Puts the queue back to how it started.</span>
                     </button>
                   </form>
-                  <a href="/api/export" className="block rounded px-2 py-1.5 hover:bg-zinc-50">
-                    Export decisions (CSV)
-                    <span className="block text-xs text-zinc-500">The log that used to live in Excel.</span>
-                  </a>
+                  {persona.id === "dana" ? (
+                    <a href="/api/export" className="block rounded px-2 py-1.5 hover:bg-zinc-50">
+                      Export decisions (CSV)
+                      <span className="block text-xs text-zinc-500">The log that used to live in Excel.</span>
+                    </a>
+                  ) : null}
                   <a href="https://github.com/joshuaan7/clearpath-review" className="block rounded px-2 py-1.5 hover:bg-zinc-50">
                     README and code
                   </a>

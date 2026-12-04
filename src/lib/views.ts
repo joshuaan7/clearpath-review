@@ -1,6 +1,6 @@
 import type { FindingRow } from "@/lib/db/schema";
 import type { FindingSource, FindingStatus, Severity } from "@/lib/domain";
-import type { Fix } from "@/lib/findings";
+import { CARRIED_OVER, type Fix } from "@/lib/findings";
 import { RULES, type RuleId } from "@/lib/rules/catalog";
 
 // Plain, serializable shapes passed from server pages to client components.
@@ -44,7 +44,7 @@ export function toFindingView(r: FindingRow): FindingView {
     dismissNote: r.dismissNote,
     resolvedBy: r.resolvedBy,
     resolvedAt: r.resolvedAt ? r.resolvedAt.toISOString() : null,
-    carried: r.carriedFromId !== null && r.status === "dismissed" && r.resolvedBy?.startsWith("Carried") === true,
+    carried: r.carriedFromId !== null && r.status === "dismissed" && r.resolvedBy === CARRIED_OVER,
     stillPresent: r.stillPresent,
   };
 }

@@ -2,7 +2,8 @@ import { asc, eq } from "drizzle-orm";
 import { aiNote, type Analysis } from "@/lib/analyze";
 import { db, t } from "@/lib/db";
 import type { Team } from "@/lib/domain";
-import { carryOver, type CarriedFinding, type DraftFinding, type PriorFinding } from "@/lib/findings";
+import type { EventType } from "@/lib/domain";
+import { CARRIED_OVER, carryOver, type CarriedFinding, type DraftFinding, type PriorFinding } from "@/lib/findings";
 
 // Persistence shared by the app's actions and the demo seed, so seeded history is
 // written exactly the way real use writes it.
@@ -10,16 +11,24 @@ import { carryOver, type CarriedFinding, type DraftFinding, type PriorFinding } 
 export type Actor = { name: string; team: Team | "system" | "legal" };
 export const SYSTEM: Actor = { name: "Automated checks", team: "system" };
 
-export async function logEvent(e: {
+export type EventInput = {
   submissionId: number;
   versionNumber?: number | null;
   actor: Actor;
-  type: string;
+  type: EventType;
   message: string;
   data?: unknown;
   at?: Date;
-}) {
-  await db()
+};
+
+export async function logEvent(e: EventInput) {
+  await eventInsert(e);
+}
+
+// The insert without running it, so it can go in a db.batch() with the status
+// change it records (both land, or neither does).
+export function eventInsert(e: EventInput) {
+  return db()
     .insert(t.events)
     .values({
       submissionId: e.submissionId,
@@ -73,8 +82,8 @@ export async function saveVersion(opts: {
       authorName: opts.author.name,
       authorTeam: opts.author.team,
       note: opts.note ?? null,
-      aiStatus: opts.analysis.ai.error === "skipped" ? "skipped" : opts.analysis.ai.status,
-      aiNote: opts.analysis.ai.error === "skipped" ? null : aiNote(opts.analysis.ai),
+      aiStatus: opts.analysis.ai.status,
+      aiNote: aiNote(opts.analysis.ai),
       createdAt: at,
     })
     .returning({ id: t.versions.id });
@@ -99,7 +108,7 @@ export async function saveVersion(opts: {
           status: f.status,
           dismissReason: f.dismissReason,
           dismissNote: f.dismissNote,
-          resolvedBy: f.status === "dismissed" ? "Carried over from the previous version" : null,
+          resolvedBy: f.status === "dismissed" ? CARRIED_OVER : null,
           resolvedAt: f.status === "dismissed" ? at : null,
           carriedFromId: f.carriedFromId,
           stillPresent: f.stillPresent,
@@ -115,7 +124,7 @@ export async function saveVersion(opts: {
   const extras = [
     carriedCount && `${carriedCount} previously dismissed flag(s) carried over`,
     still && `${still} accepted flag(s) still present`,
-    opts.analysis.ai.status !== "ok" && opts.analysis.ai.error !== "skipped" && aiNote(opts.analysis.ai),
+    opts.analysis.ai.status !== "ok" && aiNote(opts.analysis.ai),
   ].filter(Boolean);
   await logEvent({
     submissionId: opts.submissionId,

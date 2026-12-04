@@ -9,6 +9,7 @@
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
     "db:push": "drizzle-kit push",
+    "db:guards": "tsx scripts/db-guards.ts",
     "db:seed": "tsx scripts/seed.ts",
     "demo:freeze": "tsx scripts/freeze-demo.ts",
     "eval": "tsx evals/run.ts"

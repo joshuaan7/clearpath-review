@@ -1,11 +1,10 @@
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { db, t } from "@/lib/db";
-import { submissionRef } from "@/lib/domain";
+import { OUTCOME_EVENTS, submissionRef } from "@/lib/domain";
+import { getPersonaId } from "@/lib/session";
 
 // The decision log as CSV: what used to be the Excel tracker, now generated from the
-// audit trail instead of typed by hand.
-
-const DECISION_TYPES = ["changes_requested", "approved", "approved_with_edits", "rejected", "escalated", "legal_response"];
+// audit trail instead of typed by hand. Compliance only.
 
 function csv(value: unknown): string {
   const s = value === null || value === undefined ? "" : String(value);
@@ -15,6 +14,9 @@ function csv(value: unknown): string {
 }
 
 export async function GET() {
+  if ((await getPersonaId()) !== "dana") {
+    return new Response("The decision log is for compliance. Switch to Dana (Compliance) to export it.", { status: 403 });
+  }
   const rows = await db()
     .select({
       submissionId: t.events.submissionId,
@@ -31,7 +33,7 @@ export async function GET() {
     })
     .from(t.events)
     .innerJoin(t.submissions, eq(t.events.submissionId, t.submissions.id))
-    .where(and(eq(t.submissions.demoHistory, false), inArray(t.events.type, DECISION_TYPES)))
+    .where(and(eq(t.submissions.demoHistory, false), inArray(t.events.type, OUTCOME_EVENTS)))
     .orderBy(asc(t.events.createdAt));
 
   const flags = await db()
@@ -48,7 +50,10 @@ export async function GET() {
   const header = ["ref", "title", "product", "channel", "affiliate", "submitted_by", "version", "action", "by", "at_utc", "accepted_flags", "dismissed_flags", "comment"];
   const lines = [header.map(csv).join(",")];
   for (const r of rows) {
-    const v = versions.find((x) => x.submissionId === r.submissionId && x.number === r.version);
+    // An approve-with-edits event points at compliance's new version, which has no
+    // flags; the flags that were resolved are on the version before it.
+    const reviewed = r.type === "approved_with_edits" && r.version ? r.version - 1 : r.version;
+    const v = versions.find((x) => x.submissionId === r.submissionId && x.number === reviewed);
     const vf = v ? flags.filter((f) => f.versionId === v.id) : [];
     const d = (r.data ?? {}) as { comment?: string; question?: string };
     lines.push(

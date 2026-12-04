@@ -156,6 +156,9 @@ export function applyFixes(body: string, fixes: FixInput[]): string {
 // A flag the reviewer accepted that fires again means marketing didn't fix it.
 // ---------------------------------------------------------------------------
 
+// resolvedBy on a flag that stayed dismissed because it was dismissed last round.
+export const CARRIED_OVER = "Carried over from the previous version";
+
 export type PriorFinding = {
   id: number;
   ruleId: RuleId;

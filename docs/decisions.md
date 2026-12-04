@@ -37,7 +37,8 @@ Each line: what I chose, what I chose against, and why. Made before writing code
 | Pre-check for marketers, who can't dismiss flags | No pre-check, or letting marketers dismiss | Cheapest way to cut rework rounds; dismissing stays a compliance decision. |
 | Reviewers can select text and add their own flag | Only automated flags | The checks will miss things; without this the analyst falls back to email. |
 | Resubmissions show a diff; flags dismissed on unchanged text stay dismissed | Re-reviewing from scratch | Round two only shows what's new. |
-| Risk tier (product, channel, flags) sets queue order and due date (1/2/3 business days); escalate to legal | Assignment and seniority rules | Enough routing for the demo; assignment is on the roadmap. |
+| Risk tier (product, channel, flags) sets queue order and due date (low 1, medium 2, high 3 business days); escalate to legal | Assignment and seniority rules | High-risk pieces are reviewed first (the queue sorts by risk) but get the longest deadline, because they're the ones that need legal. Assignment is on the roadmap. |
+| Reviewer-added flags carry forward to the next version while their words remain | Dropping them on resubmission | The checks never raise them again, so without this a reviewer's own catch would vanish in round two. (Found in code review.) |
 | Notifications in-app only | Real email | The demo's personas can't receive mail; production would email or Slack. |
 
 ## Honesty and the demo

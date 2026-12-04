@@ -1,5 +1,5 @@
 import { asc, eq, sql } from "drizzle-orm";
-import type { Analysis } from "@/lib/analyze";
+import { AI_SKIPPED, type Analysis } from "@/lib/analyze";
 import { db, t } from "@/lib/db";
 import { DEMO_PIECES, type DemoPiece } from "@/lib/demo/pieces";
 import fixture from "@/lib/demo/ai-fixture.json";
@@ -193,10 +193,7 @@ async function seedPiece(piece: DemoPiece, now: Date) {
         body,
         author: DANA,
         note: "Edited by compliance: applied the accepted fixes.",
-        analysis: {
-          findings: runFixedChecks(input),
-          ai: { status: "unavailable", dropped: 0, error: "skipped", model: "", promptVersion: "" },
-        },
+        analysis: { findings: runFixedChecks(input), ai: AI_SKIPPED },
         at: vAt,
       });
       previousVersionId = saved.versionId;

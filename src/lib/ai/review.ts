@@ -23,7 +23,8 @@ const Output = z.object({
   ),
 });
 
-export type AiStatus = "ok" | "unavailable" | "refused" | "limited";
+// skipped: the AI wasn't asked (compliance's own edits get pattern checks only).
+export type AiStatus = "ok" | "unavailable" | "refused" | "limited" | "skipped";
 
 export type AiResult = {
   status: AiStatus;
@@ -36,9 +37,10 @@ export type AiResult = {
 
 let client: Anthropic | null = null;
 function getClient(): Anthropic {
-  // One retry and a 45s cap: if Claude is slow, reviewers get the pattern checks
-  // instead of a spinner.
-  client ??= new Anthropic({ timeout: 45_000, maxRetries: 1 });
+  // A 30s cap and no retries (the SDK retries timeouts too, which would outlive the
+  // 60s server limit). A typical check takes 3 to 4 seconds; if Claude is slow,
+  // reviewers get the pattern checks instead of a spinner.
+  client ??= new Anthropic({ timeout: 30_000, maxRetries: 0 });
   return client;
 }
 

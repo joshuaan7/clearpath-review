@@ -1,4 +1,4 @@
-import { boolean, index, integer, jsonb, pgTable, serial, text, timestamp } from "drizzle-orm/pg-core";
+import { boolean, index, integer, jsonb, pgTable, serial, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 import type { Channel, Decision, FindingSource, FindingStatus, Product, Risk, Severity, Status, Team } from "@/lib/domain";
 import type { RuleId } from "@/lib/rules/catalog";
 
@@ -45,7 +45,8 @@ export const versions = pgTable(
     aiNote: text("ai_note"),
     createdAt: createdAt(),
   },
-  (t) => [index("versions_submission_idx").on(t.submissionId)],
+  // One row per version number: a retried write fails instead of duplicating.
+  (t) => [uniqueIndex("versions_submission_number_idx").on(t.submissionId, t.number)],
 );
 
 export const findings = pgTable(
@@ -105,6 +106,12 @@ export const events = pgTable(
 export const analysisCache = pgTable("analysis_cache", {
   key: text("key").primaryKey(),
   result: jsonb("result").notNull(),
+  createdAt: createdAt(),
+});
+
+// One row per AI call attempt, for the hourly spend cap.
+export const aiCalls = pgTable("ai_calls", {
+  id: serial("id").primaryKey(),
   createdAt: createdAt(),
 });
 
