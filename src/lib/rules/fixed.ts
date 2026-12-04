@@ -388,7 +388,7 @@ export function runFixedChecks(input: CheckInput): DraftFinding[] {
         "AFFILIATE_DISCLOSURE",
         null,
         `${partnerName(partner)} is paid by ClearPath, and the content doesn't say so.`,
-        { kind: "append", text: `#ad: ${partnerName(partner)} is paid by ClearPath Financial for loans made through this link.` },
+        { kind: "append", text: `#ad: ${partnerName(partner)} is paid by ClearPath Financial for referrals through this link.` },
       );
     }
   }

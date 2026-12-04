@@ -54,26 +54,21 @@ export function ReviewWorkspace(props: Props) {
   const focused = picked ?? (guided ? (open[0] ?? null) : null);
   const deciding = guided && focused === null;
 
-  function run(fn: () => Promise<{ error?: string }>, after?: () => void) {
-    setError(null);
-    setDecisionError(null);
-    startTransition(async () => {
-      const r = await fn();
-      if (r.error) setError(r.error);
-      else after?.();
-    });
+  // Flag actions report errors at the top of the column; decisions report them beside
+  // their own buttons, which can be a screen below the top.
+  function runWith(showError: (e: string) => void): Run {
+    return (fn, after) => {
+      setError(null);
+      setDecisionError(null);
+      startTransition(async () => {
+        const r = await fn();
+        if (r.error) showError(r.error);
+        else after?.();
+      });
+    };
   }
-
-  // Decisions report errors beside their own buttons, which can be a screen below the top.
-  function runDecision(fn: () => Promise<{ error?: string }>, after?: () => void) {
-    setError(null);
-    setDecisionError(null);
-    startTransition(async () => {
-      const r = await fn();
-      if (r.error) setDecisionError(r.error);
-      else after?.();
-    });
-  }
+  const run = runWith(setError);
+  const runDecision = runWith(setDecisionError);
 
   function nextOpenAfter(id: number): number | null {
     const at = byPosition.findIndex((f) => f.id === id);
@@ -98,12 +93,13 @@ export function ReviewWorkspace(props: Props) {
   function focusFlag(id: number) {
     setFocusId(id);
     setDismissingId(null);
+    setStopMode(null);
     if (!guided) document.getElementById(`flag-${id}`)?.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }
 
   // R marks the open flag a real issue, N starts dismissing it. Ignored while typing.
   useEffect(() => {
-    if (!guided || !focused || focused.status !== "open") return;
+    if (!guided || stopMode || !focused || focused.status !== "open" || dismissingId === focused.id) return;
     const current = focused;
     function onKey(e: KeyboardEvent) {
       if (pending || e.metaKey || e.ctrlKey || e.altKey) return;
@@ -128,7 +124,7 @@ export function ReviewWorkspace(props: Props) {
           done={findings.length - open.length}
           total={findings.length}
           deciding={deciding}
-          onBackToFlags={deciding && byPosition.length ? () => setFocusId(byPosition[0].id) : undefined}
+          onBackToFlags={deciding && byPosition.length ? () => focusFlag(byPosition[0].id) : undefined}
           onMore={(m) => {
             setDecisionError(null);
             setStopMode(m);
@@ -191,6 +187,7 @@ export function ReviewWorkspace(props: Props) {
             <>
               {stopMode ? (
                 <StopForm
+                  key={stopMode}
                   mode={stopMode}
                   pending={pending}
                   error={decisionError}
@@ -480,14 +477,15 @@ function FocusCard({
               r === "Other" ? (
                 <button
                   key={r}
-                  disabled={pending}
-                  onClick={() => (other && note.trim() ? onResolve("dismiss", r, note) : setOther(true))}
+                  disabled={pending || (other && !note.trim())}
+                  title={other && !note.trim() ? "Type the reason first" : undefined}
+                  onClick={() => (other ? onResolve("dismiss", r, note) : setOther(true))}
                   className={cx(
                     "min-h-9 rounded-full px-3 text-sm ring-1 ring-inset",
                     other ? "bg-indigo-600 text-white ring-indigo-600" : "bg-white text-zinc-800 ring-zinc-300 hover:bg-zinc-100",
                   )}
                 >
-                  {other ? "Dismiss as Other" : "Other"}
+                  {other ? "Not an issue: Other" : "Other"}
                 </button>
               ) : (
                 <button
@@ -769,9 +767,9 @@ function DecisionPanel(
   },
 ) {
   const { submissionId, status, canAct, openCount, accepted, pending, run, body } = props;
-  const [mode, setModeRaw] = useState<"none" | "edit" | "changes" | "reject" | "escalate">("none");
+  const [mode, setModeRaw] = useState<"none" | "edit" | "changes">("none");
   // A refusal belongs to the form it came from: leaving or switching forms clears it.
-  const setMode = (m: "none" | "edit" | "changes" | "reject" | "escalate") => {
+  const setMode = (m: "none" | "edit" | "changes") => {
     props.onClearError();
     setModeRaw(m);
   };
@@ -796,7 +794,7 @@ function DecisionPanel(
   if (!canAct) {
     return status === "with_legal" ? null : (
       <Notice>
-        {status === "in_review" ? "Switch to Dana (Compliance) to make a decision." : "This piece is no longer waiting on compliance."}
+        {status === "in_review" ? "Switch to Dana in the header to make a decision." : "This piece is no longer waiting on compliance."}
       </Notice>
     );
   }
@@ -823,7 +821,7 @@ function DecisionPanel(
 
   if (status !== "in_review") return null;
 
-  const handEdits = accepted.filter((f) => !f.fix && f.quote);
+  const handEdits = accepted.filter((f) => !f.fix);
   const unchanged = edited.split("\r\n").join("\n").trim() === body.trim();
   const errorNote = props.error ? <Notice tone="red">{props.error}</Notice> : null;
 
@@ -841,7 +839,8 @@ function DecisionPanel(
               suggested fix:{" "}
               {handEdits.map((f, i) => (
                 <span key={f.id}>
-                  {i ? "; " : ""}&ldquo;{f.quote}&rdquo;
+                  {i ? "; " : ""}
+                  {f.quote ? <>&ldquo;{f.quote}&rdquo;</> : `the whole piece (${f.title})`}
                 </span>
               ))}
             </Notice>
@@ -878,20 +877,14 @@ function DecisionPanel(
         </div>
       ) : null}
 
-      {mode === "changes" || mode === "reject" || mode === "escalate" ? (
+      {mode === "changes" ? (
         <div className="space-y-2">
-          <Label>
-            {mode === "changes" ? "Note to marketing (the real issues go with it)" : mode === "reject" ? "Why it's rejected" : "Question for legal"}
-          </Label>
+          <Label>Note to marketing (the real issues go with it)</Label>
           <textarea className={inputClass} rows={5} value={comment} onChange={(e) => setComment(e.target.value)} />
           {errorNote}
           <div className="flex gap-2">
-            <button
-              className={mode === "reject" ? buttonClass.danger : buttonClass.primary}
-              disabled={pending || (mode !== "changes" && !comment.trim())}
-              onClick={() => submit(mode === "changes" ? "request_changes" : mode === "reject" ? "reject" : "escalate", { comment })}
-            >
-              {mode === "changes" ? "Send back to marketing" : mode === "reject" ? "Reject" : "Send to legal"}
+            <button className={buttonClass.primary} disabled={pending} onClick={() => submit("request_changes", { comment })}>
+              Send back to marketing
             </button>
             <button className={buttonClass.ghost} onClick={() => setMode("none")}>
               Cancel

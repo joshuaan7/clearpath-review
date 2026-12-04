@@ -158,7 +158,7 @@ export default async function QueuePage(props: PageProps<"/queue">) {
                 f.view === v.id ? "border-indigo-600 font-medium text-zinc-900" : "border-transparent text-zinc-500 hover:text-zinc-800",
               )}
             >
-              {v.label} ({inView(v.id).length})
+              {v.label} ({inView(v.id).filter((s) => matches(s, { ...f, view: v.id, due: v.id === "open" ? f.due : undefined }, now)).length})
             </Link>
           ))}
         </div>

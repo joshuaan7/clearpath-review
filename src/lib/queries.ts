@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, inArray, ne } from "drizzle-orm";
 import { db, t } from "@/lib/db";
 import type { FindingRow, SubmissionRow } from "@/lib/db/schema";
-import { OUTCOME_EVENTS, type PersonaId, type Risk, type Status } from "@/lib/domain";
+import { OUTCOME_EVENTS, type PersonaId, type Risk } from "@/lib/domain";
 
 const RISK_ORDER: Record<Risk, number> = { high: 0, medium: 1, low: 2 };
 
@@ -24,35 +24,6 @@ async function withFlagCounts(subs: SubmissionRow[]): Promise<QueueItem[]> {
     const mine = flags.filter((f) => f.submissionId === s.id);
     return { ...s, openFlags: mine.filter((f) => f.status === "open").length, totalFlags: mine.length };
   });
-}
-
-export async function listQueue(tab: "open" | "legal" | "decided"): Promise<QueueItem[]> {
-  const statuses: Status[] =
-    tab === "open" ? ["in_review"] : tab === "legal" ? ["with_legal"] : ["approved", "rejected", "changes_requested"];
-  const subs = await db()
-    .select()
-    .from(t.submissions)
-    .where(and(eq(t.submissions.demoHistory, false), inArray(t.submissions.status, statuses)))
-    .orderBy(desc(t.submissions.updatedAt));
-  const items = await withFlagCounts(subs);
-  if (tab === "open") {
-    items.sort((a, b) => RISK_ORDER[a.risk] - RISK_ORDER[b.risk] || a.dueAt.getTime() - b.dueAt.getTime());
-  }
-  return items;
-}
-
-export async function queueCounts() {
-  const subs = await db()
-    .select({ status: t.submissions.status, dueAt: t.submissions.dueAt })
-    .from(t.submissions)
-    .where(eq(t.submissions.demoHistory, false));
-  const now = Date.now();
-  return {
-    open: subs.filter((s) => s.status === "in_review").length,
-    overdue: subs.filter((s) => s.status === "in_review" && s.dueAt.getTime() < now).length,
-    legal: subs.filter((s) => s.status === "with_legal").length,
-    withMarketing: subs.filter((s) => s.status === "changes_requested").length,
-  };
 }
 
 // Every live piece (not the metrics history), with flag counts. The queue page

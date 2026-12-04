@@ -13,7 +13,7 @@ The detail behind the README's "What I measured" section.
 | **Held out (8)** | Pattern checks only | 100% | 44% | 1 of 1 |
 | **Held out (8)** | **Pattern + AI** | **67%** | **89%** | 1 of 1 |
 
-Three runs of the shipped prompt (`2026-12-03.4`); the held-out numbers were the same all three times. Per-ad results are in [evals/results.md](../evals/results.md). Run it with `npm run eval` (it calls the API, about $0.70 a run).
+Three runs of the shipped prompt (`2026-12-03.4`); the held-out numbers were the same all three times, and tuning precision ranged from 81 to 85%. [evals/results.md](../evals/results.md) holds the per-ad results of the latest run (85%); the earlier two runs weren't saved. Run it with `npm run eval` (it calls the API, about $0.70 a run).
 
 ## How to read it
 

@@ -118,7 +118,13 @@ Perfect for young professionals ready to stop renting.
 Only 48 hours left to lock in this offer! Apply at clearpath.example/cashcard`,
       },
     ],
-    outcome: { status: "in_review" },
+    // Starts back with marketing, so Sam's side has something to revise.
+    outcome: {
+      status: "changes_requested",
+      hoursAgo: 3,
+      comment:
+        "Please label the 0% as an intro rate and say what the APR is after the 15 months. And drop the 48-hours line unless the offer really ends then.",
+    },
   },
   {
     key: "balance-transfer",

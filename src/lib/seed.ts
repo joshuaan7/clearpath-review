@@ -217,7 +217,7 @@ async function seedPiece(piece: DemoPiece, now: Date) {
       let note = listed?.note ?? null;
       if (!action) {
         if (!isLast) action = "accept";
-        else if (piece.outcome.status === "rejected") action = "accept";
+        else if (piece.outcome.status === "rejected" || piece.outcome.status === "changes_requested") action = "accept";
         else if (piece.outcome.status === "approved" && v.author === "sam") {
           action = "dismiss";
           reason = "Claim verified";

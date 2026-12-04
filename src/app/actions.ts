@@ -336,7 +336,7 @@ const DECISIONS = ["approve", "approve_with_edits", "request_changes", "reject",
 export type DecisionKind = (typeof DECISIONS)[number];
 
 function unresolved(open: number): string {
-  return `Resolve the ${open} open flag${open === 1 ? "" : "s"} first.`;
+  return `Answer the ${open} flag${open === 1 ? "" : "s"} still to review first.`;
 }
 
 // Accepted flags whose words are still in the edited copy and weren't replaced by
@@ -377,7 +377,7 @@ export async function decide(
     } else if (kind === "approve") {
       if (open) return { error: unresolved(open) };
       if (flags.some((f) => f.status === "accepted")) {
-        return { error: "You accepted flags on this version. Fix them with Approve with edits, or send it back." };
+        return { error: "This version has real issues. Fix them with Approve with edits, or send it back to marketing." };
       }
       await record(
         { ...base, type: "approved", message: `Approved version ${version.number}.`, data: comment ? { comment } : null },

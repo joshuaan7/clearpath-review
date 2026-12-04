@@ -56,7 +56,8 @@ export default function RulesPage() {
         <div className="space-y-4">
           <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
             ClearPath is fictional, so these product terms, the address and the NMLS number are made up. They&apos;re realistic so the
-            checks have something to compare ads against. The rules and citations on the left are real law.
+            checks have something to compare ads against. The citations on the left are real law, except rules marked ClearPath
+            policy, which go beyond it.
           </p>
           {(Object.keys(PRODUCT_FACTS) as (keyof typeof PRODUCT_FACTS)[]).map((p) => (
             <Card key={p} className="p-4">

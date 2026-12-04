@@ -105,7 +105,7 @@ export default async function SubmissionPage(props: PageProps<"/submissions/[id]
               partner={sub.partner}
             />
           ) : (
-            <Notice>Switch to Sam (Marketing) to revise and resubmit.</Notice>
+            <Notice>Switch to Sam in the header to revise and resubmit.</Notice>
           )}
         </>
       ) : (
