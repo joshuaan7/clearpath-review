@@ -36,16 +36,23 @@ The full list of decisions, with what I chose against and why, is in [docs/decis
 
 ## What I measured
 
-The checks are scored against 24 labeled test ads ([evals/cases.ts](evals/cases.ts)), written and committed **before** the AI prompt existed (see git history). I tuned the prompt on 16 and report the 8 held-out ones separately; I didn't change anything after seeing the held-out results. The prompt went through three versions during tuning (`2026-12-03.1` to `.3`, recorded in [prompt.ts](src/lib/ai/prompt.ts)); the intermediate versions weren't committed separately.
+The checks are scored against 24 labeled test ads ([evals/cases.ts](evals/cases.ts)), written and committed **before** the AI prompt existed (see git history). I tuned the prompt on 16 and report the 8 held-out ones separately. Scoring is strict: a problem counts as caught only if it's raised under the rule I labeled it with.
 
 | Ads | Checks | Precision | Recall | Clean ads with no flags |
 |---|---|---|---|---|
 | Tuning (16) | Pattern checks only | 100% | 76% | 4 of 4 |
-| Tuning (16) | Pattern + AI | 85% | 100% | 4 of 4 |
+| Tuning (16) | Pattern + AI | 81 to 85% | 100% | 4 of 4 |
 | **Held out (8)** | Pattern checks only | 100% | 44% | 1 of 1 |
-| **Held out (8)** | **Pattern + AI** | **75%** | **100%** | 1 of 1 |
+| **Held out (8)** | **Pattern + AI** | **67%** | **89%** | 1 of 1 |
 
-How to read it: the pattern checks never raise a false alarm, but miss everything that takes judgment (implied approval, false deadlines, fair lending, rates written in words). The AI catches those. Its cost is extra flags: mostly the catch-all "misleading impression" rule raising something real but not on my label list ("Bad credit? No problem."), plus one plain mistake on a held-out email (it said the footer was missing when it wasn't). A dismissal takes one click; a missed violation can mean a regulatory action. That's the trade I chose, and the metrics page tracks the per-rule dismiss rate so a noisy rule is visible.
+Three runs of the shipped prompt (`2026-12-03.4`); the held-out numbers were the same all three times.
+
+How to read it: the pattern checks never raise a false alarm, but miss everything that takes judgment (implied approval, false deadlines, fair lending, rates written in words). The AI catches those. Its costs:
+
+- **Extra flags**, almost all from the catch-all "misleading impression" rule raising something real but not on my label list ("Bad credit? No problem."). A dismissal takes one click; a missed violation can mean a regulatory action. That's the trade I chose, and the metrics page tracks each rule's dismiss rate so a noisy rule is visible.
+- **One "miss" that isn't really one:** on H02 the AI flags "a year and a half" of zero interest as misleading rather than as a term ClearPath doesn't offer, so the reviewer still sees the problem under the wrong rule.
+
+History, for honesty: the prompt went through three versions while tuning (`.1` to `.3`, not committed separately). Version `.3` scored 75% / 100% on the held-out ads in a single run. After a [check of every legal citation against primary sources](docs/research/citations.md), I corrected several rules' wording (which the prompt includes) as version `.4`, re-ran everything, and report `.4` above. I didn't tune anything against the held-out ads.
 
 Caveats: 24 ads written by the person who built the checks is a small, friendly set. It catches regressions; it doesn't prove accuracy. Per-ad results are in [evals/results.md](evals/results.md). Run it with `npm run eval`.
 
@@ -127,4 +134,4 @@ npm run dev
 npm run eval        # score the checks against the labeled ads (calls the API)
 ```
 
-Rule citations are illustrative and not legal advice. ClearPath Financial and all data here are fictional.
+Rule citations were checked against the regulations and statutes themselves ([docs/research/citations.md](docs/research/citations.md)); where a rule goes beyond what the law requires (the NMLS ID is state law; "Equal Housing Lender" is required of banks, not ClearPath), it's marked as ClearPath policy. Two of the sources are 2026 changes (a Reg B rewrite and an FCC opt-out rule) worth re-checking. Still not legal advice. ClearPath Financial and all data here are fictional.

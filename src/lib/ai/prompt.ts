@@ -3,7 +3,9 @@ import { AI_RULE_IDS, RULES } from "@/lib/rules/catalog";
 import type { CheckInput } from "@/lib/rules/fixed";
 
 // Saved with every AI flag, so you can always tell which prompt produced it.
-export const PROMPT_VERSION = "2026-12-03.3";
+// .4 changed only rule wording, to match the citation check in
+// docs/research/citations.md; it was not tuned against the test ads.
+export const PROMPT_VERSION = "2026-12-03.4";
 
 const rules = AI_RULE_IDS.map((id) => {
   const r = RULES[id];

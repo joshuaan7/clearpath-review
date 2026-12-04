@@ -148,7 +148,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
         <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6">{children}</main>
 
         <footer className="border-t border-zinc-200 py-4 text-center text-xs text-zinc-400">
-          Fictional company and demo data. Rule citations are illustrative, not legal advice.
+          Fictional company and demo data. Rule citations checked against primary sources; not legal advice.
         </footer>
       </body>
     </html>

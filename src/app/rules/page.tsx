@@ -74,7 +74,10 @@ export default function RulesPage() {
           </Card>
         </div>
       </div>
-      <p className="mt-4 text-xs text-zinc-500">Citations are illustrative for this demo and are not legal advice.</p>
+      <p className="mt-4 text-xs text-zinc-500">
+        Citations were checked against the regulations and statutes themselves (docs/research/citations.md in the repo). Where a
+        rule goes beyond the law, it says &ldquo;ClearPath policy&rdquo;. Not legal advice.
+      </p>
     </>
   );
 }

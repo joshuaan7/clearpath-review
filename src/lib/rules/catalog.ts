@@ -9,7 +9,8 @@ import type { Channel, Product, Severity } from "@/lib/domain";
 //   both     - a pattern catches the common wording, the AI catches the rest
 //   reviewer - only a human adds it
 //
-// Citations are illustrative for this demo and are not legal advice.
+// Citations were checked against primary sources (docs/research/citations.md).
+// Still not legal advice.
 
 export const RULE_IDS = [
   "APR_LABEL",
@@ -54,27 +55,27 @@ export const RULES: Record<RuleId, Rule> = {
   APR_LABEL: {
     id: "APR_LABEL",
     title: "Rate shown without \"APR\"",
-    citation: "Reg Z, 12 CFR 1026.24(c) and 1026.16(b)",
+    citation: "Reg Z, 12 CFR 1026.24(c) and 1026.16(b)(1)(ii)",
     severity: "high",
     method: "pattern",
     products: ALL,
     guidance:
-      "Any interest rate in an ad must be stated as an annual percentage rate, with \"APR\" or \"annual percentage rate\" next to it.",
+      "Any interest rate in an ad must be stated as an annual percentage rate, using \"annual percentage rate\" or \"APR\". ClearPath policy is to put it right next to the rate.",
   },
   CLOSED_END_TRIGGER: {
     id: "CLOSED_END_TRIGGER",
     title: "Payment or term stated without required disclosures",
-    citation: "Reg Z, 12 CFR 1026.24(d)",
+    citation: "Reg Z, 12 CFR 1026.24(d); mortgages also 1026.24(f)",
     severity: "high",
     method: "pattern",
     products: ["personal_loan", "mortgage"],
     guidance:
-      "Stating a payment amount, number of payments, repayment period or finance charge (a \"trigger term\") requires the ad to also state the APR and the terms of repayment (and the down payment for mortgages).",
+      "Stating a payment amount, number of payments, repayment period or finance charge (a \"trigger term\") requires the ad to also state the APR and the terms of repayment. Mortgage payment examples have extra requirements.",
   },
   INTRO_RATE: {
     id: "INTRO_RATE",
     title: "Promotional rate missing \"intro\", its length or the rate after",
-    citation: "Reg Z, 12 CFR 1026.16(g)",
+    citation: "Reg Z, 12 CFR 1026.16(g)(3)-(4)",
     severity: "high",
     method: "both",
     products: ["credit_card"],
@@ -84,7 +85,7 @@ export const RULES: Record<RuleId, Rule> = {
   ACTUAL_TERMS: {
     id: "ACTUAL_TERMS",
     title: "Claim doesn't match what ClearPath offers",
-    citation: "Reg Z, 12 CFR 1026.24(b) and 1026.16(a); UDAAP",
+    citation: "Reg Z, 12 CFR 1026.24(a) and 1026.16(a); UDAAP, 12 U.S.C. 5531 and 5536",
     severity: "high",
     method: "both",
     products: ALL,
@@ -94,7 +95,7 @@ export const RULES: Record<RuleId, Rule> = {
   PROHIBITED_CLAIM: {
     id: "PROHIBITED_CLAIM",
     title: "Promises approval, \"no credit check\" or \"risk-free\"",
-    citation: "UDAAP, 12 U.S.C. 5531 and 5536; FTC Act Section 5",
+    citation: "UDAAP, 12 U.S.C. 5531 and 5536(a)(1)(B); FTC Act Section 5, 15 U.S.C. 45(a)",
     severity: "high",
     method: "both",
     products: ALL,
@@ -104,7 +105,7 @@ export const RULES: Record<RuleId, Rule> = {
   CREDIT_IMPACT: {
     id: "CREDIT_IMPACT",
     title: "Credit-score claim not limited to checking your rate",
-    citation: "UDAAP, 12 U.S.C. 5531 and 5536",
+    citation: "UDAAP, 12 U.S.C. 5531 and 5536(a)(1)(B)",
     severity: "medium",
     method: "pattern",
     products: ALL,
@@ -114,7 +115,7 @@ export const RULES: Record<RuleId, Rule> = {
   PREQUAL_AS_APPROVAL: {
     id: "PREQUAL_AS_APPROVAL",
     title: "Prequalification presented as approval",
-    citation: "MAP Rule, 12 CFR 1014.3; UDAAP",
+    citation: "MAP Rule, 12 CFR 1014.3(q) (mortgage); UDAAP, 12 U.S.C. 5531 and 5536",
     severity: "high",
     method: "both",
     products: ["mortgage", "personal_loan"],
@@ -124,25 +125,26 @@ export const RULES: Record<RuleId, Rule> = {
   NMLS_ID: {
     id: "NMLS_ID",
     title: "Mortgage ad missing ClearPath's NMLS ID",
-    citation: "SAFE Act, 12 U.S.C. 5101 et seq.; state advertising rules",
+    citation: "State mortgage licensing laws (e.g., Iowa Code 535D.19)",
     severity: "high",
     method: "pattern",
     products: ["mortgage"],
-    guidance: "Every mortgage ad must show \"NMLS #9990001\".",
+    guidance: "State licensing laws require the NMLS ID in mortgage ads. ClearPath shows \"NMLS #9990001\" in every one.",
   },
   EQUAL_HOUSING: {
     id: "EQUAL_HOUSING",
     title: "Mortgage ad missing \"Equal Housing Lender\"",
-    citation: "Fair Housing Act, 42 U.S.C. 3604(c); HUD advertising guidance",
+    citation: "ClearPath policy; Fair Housing Act, 42 U.S.C. 3604(c) and 3605; 12 CFR 338.3(a) for banks",
     severity: "high",
     method: "pattern",
     products: ["mortgage"],
-    guidance: "Every mortgage ad must include \"Equal Housing Lender\" (or the logo).",
+    guidance:
+      "ClearPath policy: every mortgage ad includes \"Equal Housing Lender\" (or the logo). Banks are required to; for a lender like ClearPath it's standard practice.",
   },
   EMAIL_REQUIREMENTS: {
     id: "EMAIL_REQUIREMENTS",
     title: "Email missing unsubscribe or postal address",
-    citation: "CAN-SPAM Act, 15 U.S.C. 7704; 16 CFR 316",
+    citation: "CAN-SPAM Act, 15 U.S.C. 7704(a)(3) and (a)(5)(A); 16 CFR 316",
     severity: "medium",
     method: "pattern",
     products: ALL,
@@ -152,17 +154,18 @@ export const RULES: Record<RuleId, Rule> = {
   SMS_OPT_OUT: {
     id: "SMS_OPT_OUT",
     title: "Text message missing opt-out",
-    citation: "TCPA, 47 U.S.C. 227; CTIA messaging principles",
+    citation: "ClearPath policy; CTIA Messaging Principles 5.1.3; TCPA, 47 U.S.C. 227(b) and 47 CFR 64.1200(a)(10)-(11)",
     severity: "medium",
     method: "pattern",
     products: ALL,
     channels: ["sms"],
-    guidance: "Marketing texts must say how to opt out, such as \"Reply STOP to opt out\".",
+    guidance:
+      "ClearPath policy, following the CTIA guidelines carriers enforce: every marketing text says how to opt out, such as \"Reply STOP to opt out\".",
   },
   AFFILIATE_DISCLOSURE: {
     id: "AFFILIATE_DISCLOSURE",
     title: "Paid partner doesn't disclose they're paid",
-    citation: "FTC Endorsement Guides, 16 CFR 255.5",
+    citation: "FTC Endorsement Guides, 16 CFR 255.5; FTC Act Section 5, 15 U.S.C. 45",
     severity: "high",
     method: "both",
     products: ALL,
@@ -183,7 +186,7 @@ export const RULES: Record<RuleId, Rule> = {
   MISLEADING_IMPRESSION: {
     id: "MISLEADING_IMPRESSION",
     title: "Misleading overall impression",
-    citation: "UDAAP, 12 U.S.C. 5531 and 5536",
+    citation: "UDAAP, 12 U.S.C. 5531 and 5536(a)(1)(B)",
     severity: "high",
     method: "ai",
     products: ALL,
@@ -193,7 +196,7 @@ export const RULES: Record<RuleId, Rule> = {
   FALSE_URGENCY: {
     id: "FALSE_URGENCY",
     title: "False deadline or scarcity",
-    citation: "UDAAP, 12 U.S.C. 5531 and 5536",
+    citation: "UDAAP, 12 U.S.C. 5531 and 5536(a)(1)(B)",
     severity: "medium",
     method: "ai",
     products: ALL,
@@ -203,17 +206,17 @@ export const RULES: Record<RuleId, Rule> = {
   FAIR_LENDING: {
     id: "FAIR_LENDING",
     title: "Language that discourages a protected group",
-    citation: "ECOA and Reg B, 12 CFR 1002.4(b)",
+    citation: "ECOA, 15 U.S.C. 1691(a); Reg B, 12 CFR 1002.4(b); mortgages also 42 U.S.C. 3605",
     severity: "high",
     method: "ai",
     products: ALL,
     guidance:
-      "Flag wording that targets or discourages people by age, sex, marital or family status, race, national origin, religion, disability or receipt of public assistance (\"young professionals\", \"working dads\", \"not for retirees\").",
+      "Flag wording that discourages or excludes applicants because of age, sex, marital status, race, color, national origin, religion or receipt of public assistance, and for mortgages also familial status or disability (\"not for retirees\", \"we may not be the right fit\"). Wording aimed at one group (\"young professionals\", \"working dads\") is a fair-lending risk worth a reviewer's look even where it may not be a violation.",
   },
   GOVERNMENT_AFFILIATION: {
     id: "GOVERNMENT_AFFILIATION",
     title: "Implies government backing or affiliation",
-    citation: "MAP Rule, 12 CFR 1014.3; UDAAP",
+    citation: "MAP Rule, 12 CFR 1014.3(n); Reg Z, 12 CFR 1026.24(i)(3); UDAAP, 12 U.S.C. 5531 and 5536",
     severity: "high",
     method: "ai",
     products: ALL,

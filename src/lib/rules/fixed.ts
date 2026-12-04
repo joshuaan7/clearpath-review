@@ -149,7 +149,7 @@ export function runFixedChecks(input: CheckInput): DraftFinding[] {
       const hasTerm = /\b\d{1,3}[- ]?(?:months?|years?)\b|\bmonthly payments\b/i.test(body);
       const missing = [!hasAprAnywhere && "the APR", !hasTerm && "the repayment term"].filter(Boolean) as string[];
       if (missing.length) {
-        const extra = product === "mortgage" ? " Mortgage ads also need the down payment." : "";
+        const extra = product === "mortgage" ? " Mortgage payment examples have extra requirements." : "";
         add(
           "CLOSED_END_TRIGGER",
           { start: hit.m.index, end: hit.m.index + hit.m[0].length },
